@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Container } from "@/components/ui/Container";
 import { KitCatalogCard } from "@/components/kits/KitCatalogCard";
+import { CatalogSearchBox } from "@/components/kits/CatalogSearchBox";
 import { getAllKits, getAllTemplates } from "@/lib/catalog";
+import { buildCatalogSearchIndex } from "@/lib/catalog-search";
 
 /**
  * Metadados próprios do catálogo (Fase 4.3, item 1) — contagens reais,
@@ -33,9 +35,11 @@ export async function generateMetadata(): Promise<Metadata> {
  * deixadas em aberto:
  * - Preço/informação comercial: não existe campo no tipo `Kit` — não
  *   renderiza nada (nem um "N/A" visível).
- * - Filtro por categoria/profissão: não implementado nesta rodada — o
- *   único sinal real filtrável hoje ("tem conteúdo vs. vazio") pareceria
- *   painel de admin, não uma categoria que um comprador reconheceria.
+ * - Filtro por categoria/profissão: resolvido pela busca por texto
+ *   (`CatalogSearchBox`, 2026-11-30) — ver seção 8 de
+ *   `docs/mosaico-plano-de-lancamento.md` para o porquê de não ter sido
+ *   construído antes (catálogo público real ainda pequeno demais) e por
+ *   que deixou de se aplicar (11 kits/323 templates já cadastrados).
  * - Loading/vazio/erro: não aplicável — `getAllKits()` é síncrono, sem
  *   I/O, nunca vazio; fingir esses estados simularia uma infraestrutura
  *   assíncrona que não existe no projeto.
@@ -43,6 +47,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function KitsCatalogPage() {
   const [kits, templates] = await Promise.all([getAllKits(), getAllTemplates()]);
   const totalTemplates = templates.length;
+  const searchIndex = buildCatalogSearchIndex(kits, templates);
 
   return (
     // `<main>` em vez de `<section>` (Fase 4.9, item 2 da auditoria de
@@ -67,16 +72,19 @@ export default async function KitsCatalogPage() {
           </p>
         </div>
 
-        <div className="mt-20 grid grid-cols-1 gap-x-8 gap-y-16 sm:grid-cols-2 lg:grid-cols-3">
-          {kits.map((kit, i) => (
-            <KitCatalogCard
-              key={kit.id}
-              kit={kit}
-              tilt={i % 2 === 0 ? -1 : 1}
-              priority={i === 0}
-              index={i}
-            />
-          ))}
+        <div className="mt-12">
+          <CatalogSearchBox searchIndex={searchIndex}>
+            {kits.map((kit, i) => (
+              <div key={kit.id} data-kit-slug={kit.slug}>
+                <KitCatalogCard
+                  kit={kit}
+                  tilt={i % 2 === 0 ? -1 : 1}
+                  priority={i === 0}
+                  index={i}
+                />
+              </div>
+            ))}
+          </CatalogSearchBox>
         </div>
       </Container>
     </main>

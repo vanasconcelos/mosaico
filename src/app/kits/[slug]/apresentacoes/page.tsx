@@ -80,7 +80,7 @@ export default async function ApresentacoesPage({
   }
 
   return (
-    <section className="bg-mosaico-bg py-20 lg:py-28">
+    <main className="bg-mosaico-bg py-20 lg:py-28">
       <Container>
         <Link
           href={`/kits/${kit.slug}`}
@@ -108,6 +108,6 @@ export default async function ApresentacoesPage({
           ))}
         </div>
       </Container>
-    </section>
+    </main>
   );
 }
