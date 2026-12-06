@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { logoutAction } from "../(auth)/actions";
 import { ComprarAcessoButton } from "@/components/conta/ComprarAcessoButton";
 import { getKitsWithRealContent } from "@/lib/catalog";
-import { formatMosaicoPrice } from "@/lib/pricing";
+import { formatMosaicoPrice, MOSAICO_ACCESS_SUMMARY, MOSAICO_INSTALLMENTS_NOTE } from "@/lib/pricing";
 
 /**
  * Página privada (status de compra de uma conta específica) — nunca deve
@@ -157,8 +157,9 @@ export default async function ContaPage({ searchParams }: ContaPageProps) {
             <>
               <p className="mt-6 font-sans text-base text-mosaico-ink-soft">
                 Compra confirmada — acesso liberado a todo o catálogo do
-                Mosaico. Abra qualquer kit abaixo para baixar ou editar cada
-                template no Canva.
+                Mosaico. Abra qualquer kit abaixo: cada template mostra se a
+                edição no Canva já está disponível ou ainda em preparação,
+                conforme avançamos a conferência de licenciamento.
               </p>
               {/* "complemento, nunca a única forma de entrega" (Fase
                   "Implementação do E-mail de Confirmação de Compra",
@@ -198,15 +199,21 @@ export default async function ContaPage({ searchParams }: ContaPageProps) {
             <>
               <p className="mt-6 font-sans text-base text-mosaico-ink-soft">
                 Ainda não identificamos uma compra confirmada nesta conta.
-                Compre o acesso completo para editar e baixar qualquer
-                template de qualquer kit do catálogo.
+                Compre o acesso completo para editar no Canva qualquer
+                template de qualquer kit já publicado no catálogo.
               </p>
-              <p className="mt-4 font-serif text-2xl text-mosaico-ink">
+              <p className="mt-6 font-serif text-3xl text-mosaico-ink">
                 {formatMosaicoPrice()}
                 <span className="font-sans text-sm text-mosaico-ink-soft">
                   {" "}
                   — pagamento único
                 </span>
+              </p>
+              <p className="mt-2 max-w-md font-sans text-sm text-mosaico-ink-soft">
+                {MOSAICO_ACCESS_SUMMARY}
+              </p>
+              <p className="mt-2 max-w-md font-sans text-xs text-mosaico-ink-soft/80">
+                {MOSAICO_INSTALLMENTS_NOTE}
               </p>
               <div className="mt-6">
                 <ComprarAcessoButton />

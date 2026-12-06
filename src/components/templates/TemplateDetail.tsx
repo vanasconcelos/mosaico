@@ -4,7 +4,7 @@ import { TemplateGallery } from "@/components/templates/TemplateGallery";
 import { SignedImage } from "@/components/templates/SignedImage";
 import { EditInCanvaButton } from "@/components/templates/EditInCanvaButton";
 import { DownloadTemplateButton } from "@/components/templates/DownloadTemplateButton";
-import { formatMosaicoPrice } from "@/lib/pricing";
+import { formatMosaicoPrice, MOSAICO_INSTALLMENTS_NOTE } from "@/lib/pricing";
 import type { Template } from "@/types/template";
 
 interface TemplateDetailProps {
@@ -143,7 +143,14 @@ export function TemplateDetail({
               <span className="font-serif text-2xl text-mosaico-ink">
                 {formatMosaicoPrice()}
               </span>{" "}
-              — acesso completo, pagamento único · {pageCountLabel}
+              — acesso completo à plataforma, pagamento único · {pageCountLabel}
+            </p>
+            <p className="mx-auto mt-1 max-w-sm font-sans text-xs text-mosaico-ink-soft/70 lg:mx-0">
+              Não é o preço só deste template — o mesmo acesso libera qualquer template de
+              qualquer kit já publicado no Mosaico.
+            </p>
+            <p className="mx-auto mt-1 max-w-sm font-sans text-xs text-mosaico-ink-soft/70 lg:mx-0">
+              {MOSAICO_INSTALLMENTS_NOTE}
             </p>
 
             <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">

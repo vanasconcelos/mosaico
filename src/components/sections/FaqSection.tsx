@@ -1,5 +1,5 @@
 import { Container } from "@/components/ui/Container";
-import { formatMosaicoPrice } from "@/lib/pricing";
+import { formatMosaicoPrice, MOSAICO_INSTALLMENTS_NOTE } from "@/lib/pricing";
 
 /**
  * Seção nova (2026-10-24) — a home ainda não tinha preço nem FAQ. Segue a
@@ -32,7 +32,11 @@ const faqItems = [
   },
   {
     question: "Quanto custa?",
-    answer: `${formatMosaicoPrice()}, em pagamento único.`,
+    answer: `${formatMosaicoPrice()}, em pagamento único. Esse valor é de acesso à plataforma — não de um kit ou template isolado: ele libera a edição no Canva de todos os templates de todos os kits já publicados.`,
+  },
+  {
+    question: "Dá para parcelar?",
+    answer: MOSAICO_INSTALLMENTS_NOTE,
   },
 ];
 

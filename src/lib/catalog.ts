@@ -10,6 +10,7 @@ import {
   getTemplateBySlugFromDb,
   getAllKitsFromDb,
 } from "@/lib/server/catalog-db";
+import { sortTemplatesForDisplay } from "@/lib/catalog-order";
 
 /**
  * Ponto único de leitura do catálogo para todas as páginas e componentes
@@ -63,11 +64,21 @@ function logDbFallback(context: string, reason: string) {
   console.warn(`catalog: ${context} caiu para dados estáticos (${reason})`);
 }
 
+/**
+ * `sortTemplatesForDisplay` (achado de 2026-11-30 — ver
+ * src/lib/catalog-order.ts): nenhuma das duas fontes tem garantia de
+ * ordem própria — a view do banco não tem `ORDER BY` (Postgres nunca
+ * garante ordem sem ele, confirmado com uma consulta real devolvendo
+ * "#13" antes de "#01") e, mesmo quando o array estático já estava na
+ * ordem certa, aplicar a mesma ordenação explícita nas duas fontes
+ * garante o mesmo resultado sempre, independente de qual delas
+ * respondeu nesta chamada.
+ */
 export async function getAllTemplates(): Promise<Template[]> {
   const result = await getAllTemplatesFromDb();
-  if (result.status === "ok") return result.data;
+  if (result.status === "ok") return sortTemplatesForDisplay(result.data);
   logDbFallback("getAllTemplates", result.status);
-  return getAllTemplatesStatic();
+  return sortTemplatesForDisplay(getAllTemplatesStatic());
 }
 
 export async function getTemplateBySlug(slug: string): Promise<Template | undefined> {

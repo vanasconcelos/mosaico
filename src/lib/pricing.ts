@@ -24,3 +24,31 @@ export function formatMosaicoPrice(): string {
     .toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
     .replace(/ /g, " ");
 }
+
+/**
+ * Textos comerciais sobre o preço — fonte única (revisão de 2026-11-30:
+ * achado real de que `/conta` prometia "editar e baixar qualquer
+ * template", quando o download/.zip depende da allowlist de
+ * distribuição, hoje vazia — só a edição no Canva está de fato
+ * disponível para os 323 templates hoje. Nenhum texto comercial deve
+ * prometer o que a allowlist ainda não libera).
+ *
+ * `MOSAICO_ACCESS_SUMMARY`: deixa explícito que o valor é da
+ * PLATAFORMA (não de um kit ou template isolado) e descreve só o que
+ * já funciona de ponta a ponta hoje (edição no Canva) — nunca "baixar"
+ * enquanto a allowlist estiver vazia. Nunca menciona kits futuros
+ * (decisão ainda aberta, ver FaqSection).
+ *
+ * `MOSAICO_INSTALLMENTS_NOTE`: nunca declara quantidade de parcelas,
+ * ausência de juros ou qualquer condição específica — o Checkout Pro
+ * do Mercado Pago não tem nenhuma restrição de `installments`
+ * configurada no código (ver `src/app/api/checkout/route.ts`), então
+ * as opções reais dependem só do cartão/banco do comprador e das
+ * condições vigentes na conta do Mercado Pago no momento do pagamento
+ * — nunca algo que o Mosaico decida ou garanta de antemão.
+ */
+export const MOSAICO_ACCESS_SUMMARY =
+  "Valor de acesso à plataforma Mosaico — não de um template ou kit isolado. Libera a edição no Canva de todos os templates disponíveis, em qualquer kit já publicado.";
+
+export const MOSAICO_INSTALLMENTS_NOTE =
+  "Parcelamento pode estar disponível, de acordo com o cartão e as condições oferecidas pelo Mercado Pago — as opções exatas aparecem na tela de pagamento, antes de você confirmar.";

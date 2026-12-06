@@ -18,6 +18,15 @@
  * adicionar o slug aqui só depois de ele estar classificado como
  * "Aprovado" ou "Aprovado com restrições" em
  * docs/canva-licenciamento-inventario.csv — nunca antes.
+ *
+ * `node scripts/validate-distribution-allowlist.mjs` (rodado a cada
+ * `npm run build`) é uma camada extra de defesa sobre esta mesma regra:
+ * confere, para qualquer slug que já esteja aqui, se existe evidência
+ * completa registrada nos CSVs de licenciamento (classificação
+ * concluída, aprovação explícita, evidência/data/responsável
+ * preenchidos) — comportamento restritivo (falha) se os CSVs estiverem
+ * ausentes ou malformados. Hoje, com a lista vazia, não há nenhum slug
+ * para validar.
  */
 const DISTRIBUTION_ALLOWLIST: ReadonlySet<string> = new Set([
   // Vazio de propósito — nenhum dos 323 templates foi aprovado ainda.
@@ -30,4 +39,15 @@ const DISTRIBUTION_ALLOWLIST: ReadonlySet<string> = new Set([
  */
 export function isDistributionAllowed(slug: string): boolean {
   return DISTRIBUTION_ALLOWLIST.has(slug);
+}
+
+/**
+ * Enumera os slugs já presentes — só para ferramentas de validação
+ * (`scripts/validate-distribution-allowlist.mjs`, testes) conferirem
+ * evidência contra os CSVs. Nunca usada por nenhuma rota/página da
+ * aplicação, nunca concede nenhuma capacidade por si só — é só
+ * leitura/introspecção, não uma segunda forma de autorização.
+ */
+export function getDistributionAllowlistSlugs(): string[] {
+  return [...DISTRIBUTION_ALLOWLIST];
 }

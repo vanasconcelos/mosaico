@@ -4,6 +4,7 @@ import { KitCatalogCard } from "@/components/kits/KitCatalogCard";
 import { CatalogSearchBox } from "@/components/kits/CatalogSearchBox";
 import { getAllKits, getAllTemplates } from "@/lib/catalog";
 import { buildCatalogSearchIndex } from "@/lib/catalog-search";
+import { formatMosaicoPrice } from "@/lib/pricing";
 
 /**
  * Metadados próprios do catálogo (Fase 4.3, item 1) — contagens reais,
@@ -69,6 +70,12 @@ export default async function KitsCatalogPage() {
             {totalTemplates} templates já cadastrados. Cada uma reúne o que
             faz sentido pra quem trabalha naquela área — do post de feed ao
             material pra apresentar pro cliente.
+          </p>
+          <p className="mt-3 font-sans text-sm text-mosaico-ink-soft">
+            Um único pagamento de{" "}
+            <span className="font-semibold text-mosaico-ink">{formatMosaicoPrice()}</span>{" "}
+            dá acesso à plataforma inteira — o preço que aparece em cada kit abaixo não é
+            cobrado por kit, é o mesmo valor de acesso repetido.
           </p>
         </div>
 

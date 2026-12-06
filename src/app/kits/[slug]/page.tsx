@@ -9,7 +9,7 @@ import { resolveSafeCoverUrl } from "@/lib/safe-covers";
 import { TemplateCard } from "@/components/templates/TemplateCard";
 import { PresentationFolderCard } from "@/components/presentations/PresentationFolderCard";
 import { resolveAccessState } from "@/lib/server/access";
-import { formatMosaicoPrice } from "@/lib/pricing";
+import { formatMosaicoPrice, MOSAICO_INSTALLMENTS_NOTE } from "@/lib/pricing";
 import { cx } from "@/lib/cx";
 
 interface KitPageProps {
@@ -161,15 +161,22 @@ export default async function KitPage({ params }: KitPageProps) {
             {kit.description}
           </p>
           {hasRealContent && (
-            <p className="mt-3 font-sans text-sm text-mosaico-ink-soft">
-              {kitTemplates.length}{" "}
-              {kitTemplates.length === 1 ? "template incluído" : "templates incluídos"}{" "}
-              ·{" "}
-              <span className="font-serif text-lg text-mosaico-ink">
-                {formatMosaicoPrice()}
-              </span>{" "}
-              — acesso completo, pagamento único
-            </p>
+            <>
+              <p className="mt-3 font-sans text-sm text-mosaico-ink-soft">
+                {kitTemplates.length}{" "}
+                {kitTemplates.length === 1 ? "template incluído neste kit" : "templates incluídos neste kit"}
+              </p>
+              <p className="mt-2 font-sans text-sm text-mosaico-ink-soft">
+                <span className="font-serif text-lg text-mosaico-ink">
+                  {formatMosaicoPrice()}
+                </span>{" "}
+                — acesso completo à plataforma Mosaico, pagamento único (não é um valor
+                só deste kit — o mesmo acesso libera todos os kits já publicados)
+              </p>
+              <p className="mx-auto mt-2 max-w-sm font-sans text-xs text-mosaico-ink-soft/80">
+                {MOSAICO_INSTALLMENTS_NOTE}
+              </p>
+            </>
           )}
           {hasRealContent ? (
             <Suspense fallback={<KitCtaSkeleton />}>
