@@ -540,3 +540,73 @@ test("admin indisponível (sem service_role) -> editLinkAvailable: false, nunca 
   assert.equal(props.editLinkAvailable, false);
   assert.equal(calls.templatesQueried, false, "sem client admin, nem chega a tentar consultar a tabela");
 });
+
+// ---------- MATRIZ DE DISPONIBILIDADE DO BOTÃO (revisão de 2026-11-30)
+// — editLinkAvailable agora depende de link configurado E allowlist de
+// distribuição, nunca só do link. As 4 combinações abaixo, nenhuma
+// delas testada antes desta revisão. ----------
+
+test("matriz editLinkAvailable: link presente + allowlist true -> true", async () => {
+  const { mod } = loadPageWith({
+    claims: { sub: "user-123" },
+    profile: { has_paid_access: true },
+    templateCanvaEditableUrl: "https://www.canva.com/design/xyz/view",
+    distributionAllowed: true,
+  });
+  assert.equal((await renderPage(mod)).editLinkAvailable, true);
+});
+
+test("matriz editLinkAvailable: link presente + allowlist FALSE -> false (achado da revisão: antes, SÓ o link decidia)", async () => {
+  const { mod, calls } = loadPageWith({
+    claims: { sub: "user-123" },
+    profile: { has_paid_access: true },
+    templateCanvaEditableUrl: "https://www.canva.com/design/xyz/view",
+    distributionAllowed: false,
+  });
+  const props = await renderPage(mod);
+  assert.equal(props.editLinkAvailable, false);
+  // A consulta a `templates` ainda acontece aqui (é feita em paralelo,
+  // não depende da allowlist) — o que a allowlist decide é só o
+  // resultado final de `editLinkAvailable`, nunca se a tabela é
+  // consultada nesta camada (isso é controlado só na rota `edit-link`,
+  // já testada em tests/edit-link.test.mjs).
+  assert.equal(calls.templatesQueried, true);
+});
+
+test("matriz editLinkAvailable: link ausente + allowlist true -> false", async () => {
+  const { mod } = loadPageWith({
+    claims: { sub: "user-123" },
+    profile: { has_paid_access: true },
+    templateCanvaEditableUrl: null,
+    distributionAllowed: true,
+  });
+  assert.equal((await renderPage(mod)).editLinkAvailable, false);
+});
+
+test("matriz editLinkAvailable: link ausente + allowlist false -> false", async () => {
+  const { mod } = loadPageWith({
+    claims: { sub: "user-123" },
+    profile: { has_paid_access: true },
+    templateCanvaEditableUrl: null,
+    distributionAllowed: false,
+  });
+  assert.equal((await renderPage(mod)).editLinkAvailable, false);
+});
+
+test("downloadAllowed e editLinkAvailable mudam JUNTOS com a mesma allowlist (consistência entre os 3 caminhos — galeria já testada acima)", async () => {
+  const comum = {
+    claims: { sub: "user-123" },
+    profile: { has_paid_access: true },
+    templateCanvaEditableUrl: "https://www.canva.com/design/xyz/view",
+    listResult: { data: [{ name: "slide01.png" }], error: null },
+  };
+  const autorizado = await renderPage(loadPageWith({ ...comum, distributionAllowed: true }).mod);
+  assert.equal(autorizado.downloadAllowed, true);
+  assert.equal(autorizado.editLinkAvailable, true);
+  assert.ok(autorizado.signedUrls, "galeria também liberada junto");
+
+  const naoAutorizado = await renderPage(loadPageWith({ ...comum, distributionAllowed: false }).mod);
+  assert.equal(naoAutorizado.downloadAllowed, false);
+  assert.equal(naoAutorizado.editLinkAvailable, false);
+  assert.equal(naoAutorizado.signedUrls, null, "galeria também bloqueada junto");
+});

@@ -1,18 +1,21 @@
 /**
  * Fonte única de verdade de quais templates estão autorizados a
- * distribuir seus arquivos finais (páginas exportadas em imagem) — seja
- * via `.zip` (`/api/templates/[slug]/download`) ou via URLs assinadas na
- * galeria paga (`/templates/[slug]`). Criada na Fase 4.58, depois da
- * auditoria de licenciamento Canva (Fases 1-4.57) ter identificado que
- * nenhum dos 323 templates teve sua composição (Pro/Free/próprio)
- * verificada individualmente ainda.
+ * distribuição comercial — download (`.zip`,
+ * `/api/templates/[slug]/download`), galeria completa
+ * (`/templates/[slug]`) **e** edição no Canva
+ * (`/api/templates/[slug]/edit-link`). Unificado em 2026-12-07
+ * (correção de segurança): até então, a edição no Canva era o único
+ * dos 3 caminhos que ignorava esta lista — qualquer comprador com
+ * `has_paid_access` conseguia o link real de edição de qualquer um
+ * dos 323 templates (todos já têm `canva_editable_url` preenchido no
+ * banco), mesmo sem nenhuma classificação ou aprovação de
+ * licenciamento. Os 3 caminhos agora consultam exatamente a mesma
+ * função abaixo, antes de qualquer custo de I/O ou de criar o client
+ * admin.
  *
  * Deliberadamente vazia até que a inspeção visual individual (protocolo
  * em docs/canva-protocolo-auditoria-manual.md, feita só pela Ana) aprove
  * um slug — nunca presumir aprovação, nunca usar um fallback permissivo.
- * "Editar no Canva" (Template Link) não depende disto — é liberado
- * separadamente, sempre, independente desta lista (ver
- * src/app/api/templates/[slug]/edit-link/route.ts).
  *
  * Alterar esta lista é a ÚNICA ação esperada pra liberar um template:
  * adicionar o slug aqui só depois de ele estar classificado como

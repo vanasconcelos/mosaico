@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/server/supabase-admin";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import { isValidSlug } from "@/lib/slug";
+import { isDistributionAllowed } from "@/lib/server/distribution-allowlist";
 
 /**
  * Único lugar que pode devolver `canva_editable_url` a um navegador —
@@ -65,6 +66,24 @@ export async function GET(
     return NextResponse.json(
       { error: "access_denied" },
       { status: 403, headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
+
+  // Consistência dos 3 caminhos de distribuição (revisão de 2026-11-30):
+  // a mesma allowlist que já bloqueia download (.zip) e galeria completa
+  // agora também bloqueia a edição no Canva — antes, este era o único
+  // caminho que ignorava a allowlist (qualquer comprador liberava os
+  // 323 templates, mesmo sem nenhuma classificação/aprovação de
+  // licenciamento). Checada ANTES de criar o client admin ou consultar
+  // `templates` — nem a existência do link é verificada quando não
+  // autorizado, e a resposta é EXATAMENTE a mesma de "link inexistente"
+  // (`404 link_not_available`), nunca um código diferente — nunca
+  // revela, a quem está autenticado e pagou, se o link existe ou não
+  // para um slug não autorizado.
+  if (!isDistributionAllowed(slug)) {
+    return NextResponse.json(
+      { error: "link_not_available" },
+      { status: 404, headers: { "Cache-Control": "private, no-store" } },
     );
   }
 

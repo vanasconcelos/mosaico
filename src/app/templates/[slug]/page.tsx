@@ -124,16 +124,16 @@ async function resolvePaidGallery(
 }
 
 /**
- * Só decide SE o botão "Editar no Canva" deve ser oferecido como ação
- * disponível, ou como "em breve" — nunca devolve o link em si, só um
- * booleano (achado da revisão de 2026-11-23: o botão renderizava sempre,
- * incondicionalmente, mesmo quando `canva_editable_url` estava vazio).
- * Mesma coluna, mesmo client admin do endpoint `edit-link` (`templates`
- * não concede SELECT a anon/authenticated — só o client admin lê esta
- * coluna, migration 0002). Independente de `has_paid_access`: a
- * existência do link é propriedade do template, não de quem está
- * olhando — qualquer erro, ausência de linha ou de service_role devolve
- * `false` (fail closed), nunca afirma disponível por omissão.
+ * Só diz se `canva_editable_url` está preenchido no banco — NUNCA, por
+ * si só, se o botão deve aparecer disponível (ver `editLinkAvailable`
+ * em `TemplateDetailData`, que combina este resultado com a allowlist
+ * de distribuição, revisão de 2026-11-30). Mesma coluna, mesmo client
+ * admin do endpoint `edit-link` (`templates` não concede SELECT a
+ * anon/authenticated — só o client admin lê esta coluna, migration
+ * 0002). Independente de `has_paid_access`: a existência do link é
+ * propriedade do template, não de quem está olhando — qualquer erro,
+ * ausência de linha ou de service_role devolve `false` (fail closed),
+ * nunca afirma disponível por omissão.
  */
 async function hasEditableLinkConfigured(slug: string): Promise<boolean> {
   const admin = createAdminClient();
@@ -183,18 +183,29 @@ async function TemplateDetailData({
   template: Template;
   slug: string;
 }) {
-  const [{ hasPaidAccess, signedUrls }, editLinkAvailable] = await Promise.all([
+  const [{ hasPaidAccess, signedUrls }, hasLinkConfigured] = await Promise.all([
     resolvePaidGallery(slug),
     hasEditableLinkConfigured(slug),
   ]);
 
-  // Mesma allowlist de distribuição (Fase 4.58), só pra decidir se o
-  // botão de download aparece na página — nunca uma segunda cópia da
-  // regra, a mesma função já usada em resolvePaidGallery e no endpoint
-  // de download. Independente de `hasPaidAccess`: a interface nunca
-  // oferece um caminho de entrega que o próprio servidor vai recusar,
-  // mesmo pra quem comprou.
-  const downloadAllowed = isDistributionAllowed(slug);
+  // Mesma allowlist de distribuição (Fase 4.58) decide os 3 caminhos de
+  // forma consistente (revisão de 2026-11-30): download, galeria (já
+  // dentro de `resolvePaidGallery`) e agora também a edição no Canva —
+  // nunca uma segunda cópia da regra, sempre a mesma chamada a
+  // `isDistributionAllowed`. Independente de `hasPaidAccess`: a
+  // interface nunca oferece um caminho de entrega que o próprio
+  // servidor vai recusar, mesmo pra quem comprou.
+  const distributionAllowed = isDistributionAllowed(slug);
+  const downloadAllowed = distributionAllowed;
+  // `editLinkAvailable` só é `true` quando AS DUAS condições são
+  // verdadeiras — link configurado E autorização de distribuição.
+  // Antes desta revisão, só a primeira condição importava: o botão
+  // aparecia disponível pros 323 templates assim que cada um ganhasse
+  // `canva_editable_url` no banco, mesmo sem nenhuma classificação ou
+  // aprovação de licenciamento (achado da revisão de 2026-11-30). Sem
+  // autorização, mostra "em breve" — nunca um botão que a rota
+  // `edit-link` recusaria no clique.
+  const editLinkAvailable = hasLinkConfigured && distributionAllowed;
 
   return (
     <TemplateDetail
