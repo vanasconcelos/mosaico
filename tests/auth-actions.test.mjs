@@ -24,7 +24,7 @@ import {
 
 const ACTIONS_ENTRY = "src/app/(auth)/actions.ts";
 
-compile([ACTIONS_ENTRY, "src/lib/safe-next-path.ts", "src/lib/slug.ts"]);
+compile([ACTIONS_ENTRY, "src/lib/safe-next-path.ts", "src/lib/slug.ts", "src/lib/server/site-url.ts"]);
 
 function redirectTargetOf(error) {
   assert.ok(error && typeof error.digest === "string", "esperava um erro de redirect do next/navigation");
@@ -177,6 +177,31 @@ test("cadastro: erro do Supabase com code -> retorna o code, nunca o objeto comp
   assert.equal(result.error, "user_already_exists");
 });
 
+// ---------- NEXT_PUBLIC_SITE_URL / resolveSiteUrl (achado da auditoria
+// de 2026-12-08: link de recuperação de senha abrindo `localhost`) ----------
+
+test("cadastro: NEXT_PUBLIC_SITE_URL ausente em produção -> site_url_not_configured, nunca chama signUp com link de localhost", async () => {
+  const originalEnv = process.env.NODE_ENV;
+  const originalUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  process.env.NODE_ENV = "production";
+  delete process.env.NEXT_PUBLIC_SITE_URL;
+  try {
+    const { mod, calls } = loadActionsWith({
+      signUp: async () => ({ data: { user: { identities: [{ id: "x" }] } }, error: null }),
+    });
+    const result = await mod.cadastrarAction(
+      { error: null },
+      formData({ email: "nova@example.com", senha: "senha123" }),
+    );
+    assert.deepEqual(result, { error: "site_url_not_configured" });
+    assert.equal(calls.signUp.length, 0, "nunca deve pedir ao Supabase um e-mail com link de localhost em produção");
+  } finally {
+    process.env.NODE_ENV = originalEnv;
+    if (originalUrl === undefined) delete process.env.NEXT_PUBLIC_SITE_URL;
+    else process.env.NEXT_PUBLIC_SITE_URL = originalUrl;
+  }
+});
+
 test("cadastro: erro do Supabase sem code -> usa error.name como fallback", async () => {
   const { mod } = loadActionsWith({
     signUp: async () => ({ data: { user: null }, error: { name: "AuthUnknownError" } }),
@@ -284,18 +309,70 @@ test("recuperação: erro do Supabase -> sent: false, retorna o code", async () 
   assert.deepEqual(result, { error: "over_email_send_rate_limit", sent: false });
 });
 
+/**
+ * Achado real da auditoria de 2026-12-08: o link de recuperação de
+ * senha abria `localhost:3000` — a causa raiz era
+ * `process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"`, um
+ * fallback aplicado incondicionalmente, inclusive se a variável um dia
+ * ficasse ausente em produção. Este teste trava a correção: em
+ * produção, sem a variável, a action falha explicitamente e NUNCA pede
+ * ao Supabase um `redirectTo` de desenvolvimento.
+ */
+test("recuperação: NEXT_PUBLIC_SITE_URL ausente em produção -> site_url_not_configured, nunca chama resetPasswordForEmail com link de localhost", async () => {
+  const originalEnv = process.env.NODE_ENV;
+  const originalUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  process.env.NODE_ENV = "production";
+  delete process.env.NEXT_PUBLIC_SITE_URL;
+  try {
+    const { mod, calls } = loadActionsWith({
+      resetPasswordForEmail: async () => ({ error: null }),
+    });
+    const result = await mod.recuperarSenhaAction({ error: null, sent: false }, formData({ email: "x@example.com" }));
+    assert.deepEqual(result, { error: "site_url_not_configured", sent: false });
+    assert.equal(calls.resetPasswordForEmail.length, 0, "nunca deve pedir ao Supabase um link de localhost em produção");
+  } finally {
+    process.env.NODE_ENV = originalEnv;
+    if (originalUrl === undefined) delete process.env.NEXT_PUBLIC_SITE_URL;
+    else process.env.NEXT_PUBLIC_SITE_URL = originalUrl;
+  }
+});
+
+test("recuperação: NEXT_PUBLIC_SITE_URL presente e válida em produção -> funciona normalmente, redirectTo com o domínio real", async () => {
+  const originalEnv = process.env.NODE_ENV;
+  const originalUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  process.env.NODE_ENV = "production";
+  process.env.NEXT_PUBLIC_SITE_URL = "https://moosaico.com.br";
+  try {
+    const { mod, calls } = loadActionsWith({
+      resetPasswordForEmail: async () => ({ error: null }),
+    });
+    const result = await mod.recuperarSenhaAction({ error: null, sent: false }, formData({ email: "x@example.com" }));
+    assert.deepEqual(result, { error: null, sent: true });
+    assert.equal(
+      calls.resetPasswordForEmail[0].opts.redirectTo,
+      "https://moosaico.com.br/auth/confirm?next=%2Fatualizar-senha",
+    );
+  } finally {
+    process.env.NODE_ENV = originalEnv;
+    if (originalUrl === undefined) delete process.env.NEXT_PUBLIC_SITE_URL;
+    else process.env.NEXT_PUBLIC_SITE_URL = originalUrl;
+  }
+});
+
 // ---------- ATUALIZAÇÃO DE SENHA ----------
 
-test("atualização de senha: válida (>= 6 chars) -> redireciona para /login?senha=atualizada", async () => {
+test("atualização de senha: válida (>= 6 chars) e confirmação igual -> redireciona para /login?senha=atualizada", async () => {
   const { mod, calls } = loadActionsWith({ updateUser: async () => ({ error: null }) });
-  const target = await expectRedirect(() => mod.atualizarSenhaAction({ error: null }, formData({ senha: "senha123" })));
+  const target = await expectRedirect(() =>
+    mod.atualizarSenhaAction({ error: null }, formData({ senha: "senha123", confirmarSenha: "senha123" })),
+  );
   assert.equal(target, "/login?senha=atualizada");
   assert.deepEqual(calls.updateUser[0], { password: "senha123" });
 });
 
 test("atualização de senha: abaixo do mínimo (5 chars) -> erro local, nunca chama updateUser", async () => {
   const { mod, calls } = loadActionsWith({});
-  const result = await mod.atualizarSenhaAction({ error: null }, formData({ senha: "abcde" }));
+  const result = await mod.atualizarSenhaAction({ error: null }, formData({ senha: "abcde", confirmarSenha: "abcde" }));
   assert.equal(result.error, "A senha precisa ter pelo menos 6 caracteres.");
   assert.equal(calls.updateUser.length, 0);
 });
@@ -307,10 +384,89 @@ test("atualização de senha: vazia -> mesmo erro local, nunca chama updateUser"
   assert.equal(calls.updateUser.length, 0);
 });
 
+// ---------- CONFIRMAÇÃO DE SENHA (achado da auditoria de 2026-12-08:
+// não havia campo de confirmação nenhum) ----------
+
+test("atualização de senha: senha e confirmação diferentes -> password_mismatch, nunca chama updateUser", async () => {
+  const { mod, calls } = loadActionsWith({});
+  const result = await mod.atualizarSenhaAction(
+    { error: null },
+    formData({ senha: "senha123", confirmarSenha: "senha456" }),
+  );
+  assert.equal(result.error, "password_mismatch");
+  assert.equal(calls.updateUser.length, 0);
+});
+
+test("atualização de senha: confirmação ausente (nunca tratada como igual por omissão) -> password_mismatch", async () => {
+  const { mod, calls } = loadActionsWith({});
+  const result = await mod.atualizarSenhaAction({ error: null }, formData({ senha: "senha123" }));
+  assert.equal(result.error, "password_mismatch");
+  assert.equal(calls.updateUser.length, 0);
+});
+
 test("atualização de senha: sessão/token de recuperação inválido -> updateUser retorna erro, action devolve o code", async () => {
   const { mod } = loadActionsWith({
     updateUser: async () => ({ error: { code: "session_not_found", name: "AuthSessionMissingError" } }),
   });
-  const result = await mod.atualizarSenhaAction({ error: null }, formData({ senha: "senha123" }));
+  const result = await mod.atualizarSenhaAction(
+    { error: null },
+    formData({ senha: "senha123", confirmarSenha: "senha123" }),
+  );
   assert.equal(result.error, "session_not_found");
+});
+
+/**
+ * Pedido explícito da auditoria de 2026-12-08: "login com a senha
+ * nova" e "login com a senha antiga, que não deve continuar
+ * funcionando" — nenhum teste anterior comprovava isso de ponta a
+ * ponta, só que `updateUser` era chamado com o argumento certo. Este
+ * teste usa um fake COM ESTADO (a senha "atual" vive numa variável
+ * fechada pelas duas callbacks, `updateUser` e
+ * `signInWithPassword` — nunca um banco de verdade, mas nunca também
+ * dois fakes isolados que não provam nada sobre o ANTES/DEPOIS da
+ * mesma conta) pra travar o comportamento real: a mesma sessão que
+ * chama `atualizarSenhaAction` depois rejeita a senha antiga e aceita
+ * só a nova.
+ */
+test("fluxo completo: depois de atualizarSenhaAction, login com a senha ANTIGA falha e login com a senha NOVA funciona", async () => {
+  let senhaAtual = "senha-antiga-123";
+
+  const { mod } = loadActionsWith({
+    updateUser: async ({ password }) => {
+      senhaAtual = password;
+      return { error: null };
+    },
+    signInWithPassword: async ({ password }) => {
+      if (password !== senhaAtual) {
+        return { error: { code: "invalid_credentials", name: "AuthApiError", status: 400 } };
+      }
+      return { error: null };
+    },
+  });
+
+  // Login com a senha antiga, ANTES da troca -> funciona.
+  const loginAntesDaTroca = await mod.loginAction(
+    { error: null },
+    formData({ email: "pessoa@example.com", senha: "senha-antiga-123" }),
+  ).catch((err) => redirectTargetOf(err));
+  assert.equal(loginAntesDaTroca, "/conta");
+
+  // Troca de senha.
+  await mod
+    .atualizarSenhaAction({ error: null }, formData({ senha: "senha-nova-456", confirmarSenha: "senha-nova-456" }))
+    .catch((err) => redirectTargetOf(err));
+  assert.equal(senhaAtual, "senha-nova-456");
+
+  // Login com a senha ANTIGA, depois da troca -> deve falhar.
+  const resultSenhaAntiga = await mod.loginAction(
+    { error: null },
+    formData({ email: "pessoa@example.com", senha: "senha-antiga-123" }),
+  );
+  assert.equal(resultSenhaAntiga.error, "invalid_credentials");
+
+  // Login com a senha NOVA -> deve funcionar.
+  const loginSenhaNova = await mod
+    .loginAction({ error: null }, formData({ email: "pessoa@example.com", senha: "senha-nova-456" }))
+    .catch((err) => redirectTargetOf(err));
+  assert.equal(loginSenhaNova, "/conta");
 });

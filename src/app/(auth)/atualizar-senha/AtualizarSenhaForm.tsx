@@ -9,6 +9,25 @@ const initialState: AuthActionState = { error: null };
 const inputClass =
   "mt-1 w-full rounded-[3px] border border-mosaico-border/40 bg-mosaico-bg px-4 py-3 font-sans text-mosaico-ink outline-none focus:border-mosaico-accent-deep";
 
+const GENERIC_ERROR =
+  "Não foi possível atualizar a senha. O link pode ter expirado — peça um novo em \"Esqueci minha senha\".";
+
+/** Achado da auditoria de 2026-12-08: toda falha mostrava a mesma
+ * mensagem genérica de "link expirado", mesmo quando a causa real era
+ * outra (senhas diferentes, por exemplo) — nunca a causa certa pra
+ * quem só errou a digitação. */
+function messageForAtualizarSenhaError(error: string): string {
+  if (error === "A senha precisa ter pelo menos 6 caracteres.") return error;
+  switch (error) {
+    case "password_mismatch":
+      return "As duas senhas digitadas não são iguais. Confira e tente de novo.";
+    case "weak_password":
+      return "Escolha uma senha mais forte — use pelo menos 6 caracteres, evitando sequências óbvias.";
+    default:
+      return GENERIC_ERROR;
+  }
+}
+
 /**
  * Só renderizado pelo page.tsx quando já confirmou sessão válida —
  * `atualizarSenhaAction` (actions.ts) ainda rejeita sozinho se a sessão
@@ -34,10 +53,20 @@ export function AtualizarSenhaForm() {
         />
       </label>
 
+      <label className="block font-sans text-sm text-mosaico-ink-soft">
+        Confirmar nova senha
+        <PasswordInput
+          name="confirmarSenha"
+          required
+          minLength={6}
+          autoComplete="new-password"
+          className={inputClass}
+        />
+      </label>
+
       {state.error && (
         <p role="alert" className="font-sans text-sm text-mosaico-red">
-          Não foi possível atualizar a senha. O link pode ter expirado — peça
-          um novo em &quot;Esqueci minha senha&quot;.
+          {messageForAtualizarSenhaError(state.error)}
         </p>
       )}
 

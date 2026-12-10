@@ -583,6 +583,36 @@ ressalvas resolvidas. **Nunca foi aplicada a nenhum banco real.**
 Continua aguardando autorização explícita da Ana antes de qualquer
 aplicação — este documento não deve ser lido como essa autorização.
 
+**Correção — 2026-11-23: a Migration 0008, como descrita acima, NÃO
+será criada.** Esta descrição contradizia a seção 11 ("Controle de
+acesso é global por usuário, nunca por item" — regra marcada como
+definitiva em 2026-09-14), sem nenhum registro de que a Ana tivesse
+revertido essa decisão. Perguntada diretamente nesta data, ela
+confirmou: **o modelo global permanece** — não haverá autorização por
+compra individual.
+
+Quanto ao outro propósito original da 0008 (chargeback/disputa): não
+precisa de nenhuma migration nova. Confirmado por teste em PostgreSQL
+17 descartável nesta data que a migration **0007** (já aplicada
+remotamente) já resolve isso — `apply_purchase_event` recalcula
+`has_paid_access` a cada evento, inclusive disputas/reembolsos, pela
+mesma chave (`provider_event_id`) que o webhook usa para reenvios do
+mesmo pagamento: um evento 'paid' seguido de 'disputed' no mesmo
+`provider_event_id` revoga o acesso; uma segunda compra 'paid'
+independente do mesmo usuário o restaura.
+
+Como consequência, `src/lib/server/product-access.ts` (construído como
+preparação para a checagem por produto) e seu teste
+(`tests/product-access.test.mjs`) ficaram obsoletos — não são usados
+por nenhum chamador real. Comentários desses dois arquivos corrigidos
+nesta data para registrar isso; a remoção física dos arquivos foi
+bloqueada pelo sandbox (classificada como destruição local
+irreversível, por nunca terem sido commitados) e aguarda a Ana.
+
+O número **"0008" continua reservado e sem arquivo** — não deve ser
+usado para nenhuma migration futura não relacionada a este tema, para
+não confundir o histórico.
+
 ## 10. Referência externa — Canva Combo (Julia Pretti)
 
 Analisada em 2026-09-14 (site indicado pela Ana) para calibrar direção de

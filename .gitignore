@@ -46,3 +46,33 @@ next-env.d.ts
 
 # cache do Supabase CLI
 /supabase/.temp/
+
+# dados sensíveis de catálogo — nunca commitar: links reais do Canva
+# (removidos deliberadamente do código por segurança, commit 26ed516) e
+# o SQL gerado a partir deles. Ver scripts/import-canva-links.mjs.
+/scripts/canva-links.json
+/scripts/catalogo-canva-links-update.sql
+# Defesa em profundidade (achado de auditoria): catalog-seed.sql hoje
+# nunca contém canva_editable_url real (sempre NULL — ver
+# generate-catalog-seed.mjs), mas é um artefato GERADO, não a fonte de
+# verdade (que é src/lib/templates.ts/kits.ts) — gitignorado para nunca
+# depender de lembrar disso manualmente se o gerador mudar no futuro.
+/scripts/catalog-seed.sql
+# Mesmo motivo do catalog-seed.sql acima — artefato GERADO por
+# scripts/generate-catalog-sync.mjs, nunca a fonte de verdade.
+/scripts/catalog-sync.sql
+# Consolidado de licenciamento gerado por scripts/licensing-report.mjs —
+# artefato GERADO a partir dos CSVs reais em docs/ (fonte de verdade),
+# nunca a fonte em si; evita que um relatório desatualizado pareça
+# commitado como se fosse o estado atual.
+/scripts/licensing-consolidated.json
+# Sincronização do catálogo (achado de 2026-11-30: banco semeado em
+# 2026-10-24, nunca atualizado depois) — snapshot real do banco antes
+# da correção, o SQL gerado e o SQL de rollback são todos artefatos
+# locais, nunca a fonte de verdade (templates.ts) nem segredo algum,
+# mas descrevem um estado pontual do banco que fica obsoleto depois da
+# aplicação — nunca commitados, pra nunca serem lidos como atuais.
+/scripts/catalog-sync-rollback.sql
+/scripts/catalog-pre-sync-snapshot.json
+/scripts/catalog-sync-title-diff.json
+/scripts/catalog-sync-title-diff.csv

@@ -38,7 +38,7 @@
 //
 // Uso: node scripts/licensing-report.mjs [--storage-counts arq.json] [--out arq.json]
 
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, requireCompiled } from "../tests/helpers/compile.mjs";
@@ -142,9 +142,23 @@ export function loadCsvSource(fileName, text) {
   return {
     fileName,
     header,
-    hasApprovalColumn: header.includes("Aprovado para distribuição (allowlist)"),
+    hasApprovalColumn:
+      header.includes("Aprovado para distribuição (allowlist)") || header.includes("Situação da aprovação comercial"),
     records: records.map((r) => ({ ...r, __sourceFile: fileName })),
   };
+}
+
+/**
+ * Migração de 2026-12-08 (docs/canva-licenciamento-migracao-schema.md):
+ * os 5 CSVs renomearam algumas colunas para separar aprovação visual de
+ * licenciamento/aprovação comercial. `field()` lê o nome NOVO quando
+ * presente no registro, e só cai para o nome ANTIGO quando a coluna nova
+ * não existir (ex.: um CSV externo/synthetic ainda no esquema anterior,
+ * como os fixtures de teste deste arquivo) — nunca o contrário, para que
+ * arquivos já migrados sempre leiam o valor atual.
+ */
+export function field(record, newName, oldName) {
+  return record[newName] !== undefined ? record[newName] : record[oldName];
 }
 
 /**
@@ -209,7 +223,9 @@ export function buildLicensingConsolidation({ realTemplates, realKits, csvSource
     // como efetiva.
     let effective = entries[0] ?? null;
     for (const e of entries) {
-      const sourceHasApproval = CSV_FILES.includes(e.fileName) && e.record["Aprovado para distribuição (allowlist)"] !== undefined;
+      const sourceHasApproval =
+        CSV_FILES.includes(e.fileName) &&
+        (e.record["Aprovado para distribuição (allowlist)"] !== undefined || e.record["Situação da aprovação comercial"] !== undefined);
       if (sourceHasApproval) effective = e;
     }
 
@@ -243,7 +259,7 @@ export function buildLicensingConsolidation({ realTemplates, realKits, csvSource
     }
 
     const record = effective?.record ?? null;
-    const classificacaoFinal = record?.["Classificação final"]?.trim() || null;
+    const classificacaoFinal = field(record ?? {}, "Situação da verificação de licenciamento", "Classificação final")?.trim() || null;
     if (classificacaoFinal && !VALID_CLASSIFICACOES.has(classificacaoFinal)) {
       integrityFindings.push({
         type: "classificacao_final_fora_do_vocabulario_esperado",
@@ -269,18 +285,73 @@ export function buildLicensingConsolidation({ realTemplates, realKits, csvSource
       kitSlug: template.kitSlug,
       kitTitulo: kitTituloReal,
       categoria: template.category,
+      // `template.canvaUrl` (catálogo público real) é `null` para boa
+      // parte dos 323 desde a correção de segurança de 2026-12-07 (o
+      // link deixou de viver no bundle público) — para o trabalho de
+      // licenciamento, quem importa é o link já registrado no próprio
+      // CSV (`canvaUrlDoCsv`), que é a fonte usada pelas fichas.
       canvaUrl: template.canvaUrl,
+      canvaUrlDoCsv: record?.["Link editável do Canva"]?.trim() || null,
       paginasDeclaradasNoCsv: record?.["Quantidade de páginas"]?.trim() || null,
       arquivosReaisNoStorage,
       classificacaoFinal: classificacaoFinal ?? "sem registro",
-      decisaoDeAprovacao: record?.["Aprovado para distribuição (allowlist)"]?.trim() || "esquema desta fonte ainda não tem esta coluna",
-      evidenciaOuObservacao: record?.["Evidência ou observação"]?.trim() || null,
-      linkVerificado: record?.["Link verificado / revisão visual (Ana)"]?.trim() || null,
-      dataDaConferencia: record?.["Data da conferência"]?.trim() || null,
-      conferidoPor: record?.["Conferido por"]?.trim() || null,
+      decisaoDeAprovacao:
+        field(record ?? {}, "Situação da aprovação comercial", "Aprovado para distribuição (allowlist)")?.trim() ||
+        "esquema desta fonte ainda não tem esta coluna",
+      evidenciaOuObservacao: field(record ?? {}, "Evidência que fundamenta cada decisão", "Evidência ou observação")?.trim() || null,
+      linkVerificado: field(record ?? {}, "Link verificado", "Link verificado / revisão visual (Ana)")?.trim() || null,
+      dataDaConferencia: field(record ?? {}, "Data da decisão", "Data da conferência")?.trim() || null,
+      conferidoPor: field(record ?? {}, "Responsável pela decisão", "Conferido por")?.trim() || null,
+      // Campo novo (migração de 2026-12-08) — separado de `linkVerificado`
+      // (que agora é só "verificação do link", nunca aprovação de
+      // conteúdo). `null` para fontes ainda no esquema antigo, nunca
+      // "Pendente" inventado por omissão.
+      aprovacaoVisual: record?.["Aprovação visual"]?.trim() || null,
+      referenciaAprovacaoVisual: record?.["Referência da decisão de aprovação visual"]?.trim() || null,
+      elementosPro: record?.["Elementos Pro identificados?"]?.trim() || null,
+      elementosGratuitos: record?.["Elementos gratuitos identificados?"]?.trim() || null,
+      elementosProprios: record?.["Elementos próprios/externos?"]?.trim() || null,
+      historicoAlteracoes: record?.["Histórico de alterações"]?.trim() || null,
+      observacoesPendencias: record?.["Observações e pendências"]?.trim() || null,
       fontesEncontradas: entries.map((e) => e.fileName),
     };
   });
+
+  // Lista de pendências por template — nunca uma conclusão, só o que já
+  // está observável diretamente nos campos acima. Usada tanto no
+  // relatório individual quanto na divisão por lote abaixo.
+  for (const t of perTemplate) {
+    const pendencias = [];
+    if (t.linkVerificado !== "Sim") pendencias.push("link não verificado");
+    if (t.classificacaoFinal === "sem registro" || t.classificacaoFinal === "Pendente de verificação") {
+      pendencias.push("licenciamento pendente de verificação");
+    }
+    if (t.decisaoDeAprovacao === "Pendente de aprovação" || t.decisaoDeAprovacao === "esquema desta fonte ainda não tem esta coluna") {
+      pendencias.push("aprovação comercial pendente");
+    }
+    if (t.aprovacaoVisual !== "Aprovada") pendencias.push("aprovação visual pendente");
+    t.pendencias = pendencias;
+  }
+
+  // Divisão operacional por lote (Kit × Categoria — a mesma divisão já
+  // usada pelos 4 arquivos de trabalho reais: apresentações, carrossel,
+  // conteúdo jurídico, feed). Nunca decide ordem nova nem reagrupa por
+  // critério diferente do que já existe nos CSVs — só conta pendências
+  // dentro de cada combinação já existente.
+  const porLote = new Map();
+  for (const t of perTemplate) {
+    const chave = `${t.kitTitulo ?? "(kit desconhecido)"} — ${t.categoria ?? "(categoria desconhecida)"}`;
+    if (!porLote.has(chave)) {
+      porLote.set(chave, { lote: chave, total: 0, linkNaoVerificado: 0, licenciamentoPendente: 0, aprovacaoComercialPendente: 0, aprovacaoVisualPendente: 0, semPendencias: 0 });
+    }
+    const l = porLote.get(chave);
+    l.total++;
+    if (t.pendencias.includes("link não verificado")) l.linkNaoVerificado++;
+    if (t.pendencias.includes("licenciamento pendente de verificação")) l.licenciamentoPendente++;
+    if (t.pendencias.includes("aprovação comercial pendente")) l.aprovacaoComercialPendente++;
+    if (t.pendencias.includes("aprovação visual pendente")) l.aprovacaoVisualPendente++;
+    if (t.pendencias.length === 0) l.semPendencias++;
+  }
 
   // Slugs que aparecem em algum CSV mas não existem mais no catálogo
   // real — útil para detectar registros órfãos (template removido,
@@ -297,7 +368,7 @@ export function buildLicensingConsolidation({ realTemplates, realKits, csvSource
     pendencyCounts.porDecisao[t.decisaoDeAprovacao] = (pendencyCounts.porDecisao[t.decisaoDeAprovacao] ?? 0) + 1;
   }
 
-  return { perTemplate, pendencyCounts, integrityFindings };
+  return { perTemplate, pendencyCounts, integrityFindings, porLote: [...porLote.values()] };
 }
 
 function main() {
@@ -324,7 +395,7 @@ function main() {
     }
   }
 
-  const { perTemplate, pendencyCounts, integrityFindings } = buildLicensingConsolidation({
+  const { perTemplate, pendencyCounts, integrityFindings, porLote } = buildLicensingConsolidation({
     realTemplates: getAllTemplates(),
     realKits: getAllKits(),
     csvSources,
@@ -336,6 +407,8 @@ function main() {
   console.table(pendencyCounts.porClassificacao);
   console.log("\n=== Pendências por decisão de aprovação para distribuição ===");
   console.table(pendencyCounts.porDecisao);
+  console.log("\n=== Divisão operacional por lote (Kit × Categoria) ===");
+  console.table(porLote);
 
   console.log(`\n=== Achados de integridade: ${integrityFindings.length} ===`);
   const byType = {};
@@ -348,8 +421,70 @@ function main() {
     console.log(`  ... e mais ${integrityFindings.length - 50} achado(s) (ver JSON completo em ${path.relative(ROOT, outPath)})`);
   }
 
-  writeFileSync(outPath, JSON.stringify({ generatedAt: new Date().toISOString(), perTemplate, pendencyCounts, integrityFindings }, null, 2), "utf8");
+  writeFileSync(
+    outPath,
+    JSON.stringify({ generatedAt: new Date().toISOString(), perTemplate, pendencyCounts, porLote, integrityFindings }, null, 2),
+    "utf8",
+  );
   console.log(`\nConsolidado completo salvo em: ${path.relative(ROOT, outPath)}`);
+
+  const fichasIdx = args.indexOf("--fichas-dir");
+  if (fichasIdx >= 0) {
+    const fichasDir = path.resolve(args[fichasIdx + 1]);
+    writeFichasPorKit(perTemplate, fichasDir);
+    console.log(`Fichas individuais (1 arquivo por kit, agrupando os templates do kit) salvas em: ${path.relative(ROOT, fichasDir)}`);
+  }
+}
+
+/**
+ * Gera 1 arquivo markdown por Kit (não 323 arquivos separados — ficaria
+ * redundante com as próprias linhas do CSV e difícil de navegar) com
+ * uma ficha por template, na ordem em que já aparecem no CSV de
+ * origem. Cada ficha é só uma reapresentação legível dos campos já
+ * carregados em `perTemplate` — nenhum dado novo, nenhuma inferência.
+ * Regenerável a qualquer momento a partir dos CSVs (nunca a fonte de
+ * verdade); se divergir do CSV, o CSV é que está certo.
+ */
+export function writeFichasPorKit(perTemplate, fichasDir) {
+  mkdirSync(fichasDir, { recursive: true });
+  const porKit = new Map();
+  for (const t of perTemplate) {
+    const chave = t.kitTitulo ?? "(kit desconhecido)";
+    if (!porKit.has(chave)) porKit.set(chave, []);
+    porKit.get(chave).push(t);
+  }
+
+  for (const [kit, templates] of porKit) {
+    const slugArquivo = kit
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "");
+    const linhas = [`# Fichas de licenciamento — ${kit}`, "", `Gerado automaticamente a partir dos CSVs (nunca editar este arquivo diretamente — a fonte de verdade é \`docs/canva-licenciamento-*.csv\`). Total de templates neste kit: ${templates.length}.`, ""];
+    for (const t of templates) {
+      linhas.push(`## ${t.slug}`);
+      linhas.push("");
+      linhas.push(`- **Categoria:** ${t.categoria ?? "(sem registro)"}`);
+      linhas.push(`- **Link editável do Canva:** ${t.canvaUrlDoCsv ?? "(sem registro)"}`);
+      linhas.push(`- **Páginas declaradas:** ${t.paginasDeclaradasNoCsv ?? "(sem registro)"}`);
+      linhas.push(`- **Link verificado:** ${t.linkVerificado ?? "(sem registro)"}`);
+      linhas.push(`- **Aprovação visual:** ${t.aprovacaoVisual ?? "(sem registro)"}`);
+      if (t.referenciaAprovacaoVisual) linhas.push(`  - Referência: ${t.referenciaAprovacaoVisual}`);
+      linhas.push(`- **Elementos Pro identificados:** ${t.elementosPro ?? "(sem registro)"}`);
+      linhas.push(`- **Elementos gratuitos identificados:** ${t.elementosGratuitos ?? "(sem registro)"}`);
+      linhas.push(`- **Elementos próprios/externos:** ${t.elementosProprios ?? "(sem registro)"}`);
+      linhas.push(`- **Situação do licenciamento:** ${t.classificacaoFinal}`);
+      linhas.push(`- **Situação da aprovação comercial:** ${t.decisaoDeAprovacao}`);
+      linhas.push(`- **Evidência registrada:** ${t.evidenciaOuObservacao ?? "(nenhuma)"}`);
+      linhas.push(`- **Responsável / data da decisão:** ${t.conferidoPor ?? "(vazio)"} / ${t.dataDaConferencia ?? "(vazio)"}`);
+      linhas.push(`- **Pendências:** ${t.pendencias.length > 0 ? t.pendencias.join("; ") : "nenhuma"}`);
+      linhas.push(`- **Decisão posterior (preencher no CSV, nunca aqui):** _(use a coluna "Situação da verificação de licenciamento"/"Situação da aprovação comercial" do CSV correspondente)_`);
+      linhas.push(`- **Histórico de alterações:** ${t.historicoAlteracoes ?? "(nenhum)"}`);
+      linhas.push("");
+    }
+    writeFileSync(path.join(fichasDir, `${slugArquivo}.md`), linhas.join("\n"), "utf8");
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

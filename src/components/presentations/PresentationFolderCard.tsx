@@ -82,12 +82,16 @@ export function PresentationFolderCard({
               // (já é um contexto de posicionamento válido) — mesmo
               // resultado visual do <img className="h-full w-full
               // object-cover"> anterior. Pilha pequena (3 capas, card
-              // único por kit) — sem `sizes`/`priority` especiais, usa o
-              // default do navegador (carregamento lazy já é adequado
-              // aqui, nunca é a primeira coisa vista na página do kit).
+              // único por kit) — carregamento lazy já é adequado aqui,
+              // nunca é a primeira coisa vista na página do kit.
+              // `sizes` (achado da revisão de lançamento, 2026-12-08):
+              // sem isso, `fill` faz o Next presumir 100vw pro srcset,
+              // baixando uma imagem bem maior que o necessário — o
+              // container nunca passa de 80% de `max-w-[260px]` (208px),
+              // em qualquer largura de tela.
               return (
                 safeUrl && (
-                  <Image src={safeUrl} alt="" fill className="object-cover" />
+                  <Image src={safeUrl} alt="" fill sizes="208px" className="object-cover" />
                 )
               );
             })()}

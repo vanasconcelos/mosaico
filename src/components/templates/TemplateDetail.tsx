@@ -9,6 +9,14 @@ import type { Template } from "@/types/template";
 
 interface TemplateDetailProps {
   template: Template;
+  /** Descrição já resolvida no servidor (page.tsx): `template.description`
+   * quando existir, senão a descrição do kit, senão `null` — mesmo
+   * fallback já usado por `generateMetadata` na mesma rota (achado da
+   * revisão de lançamento, 2026-12-08: quase metade dos 323 templates não
+   * tem descrição própria, e este componente mostrava "Descrição a
+   * definir." pra um comprador de verdade em vez de reaproveitar a do
+   * kit). Nunca lida aqui a partir de `template.description` diretamente. */
+  description: string | null;
   /** Resolvido no servidor (page.tsx), nunca decidido aqui — se `false`,
    * `signedUrls` é sempre `null` e só a capa segura é mostrada. */
   hasPaidAccess: boolean;
@@ -58,12 +66,13 @@ interface TemplateDetailProps {
  */
 export function TemplateDetail({
   template,
+  description,
   hasPaidAccess,
   signedUrls,
   downloadAllowed,
   editLinkAvailable,
 }: TemplateDetailProps) {
-  const { title, slug, category, description } = template;
+  const { title, slug, category } = template;
   const unlocked = hasPaidAccess && signedUrls && signedUrls.length > 0;
   // Fonte da contagem de páginas: `carouselImageUrls`, não uma leitura do
   // Storage — ver definição do campo em src/types/template.ts

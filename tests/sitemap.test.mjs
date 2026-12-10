@@ -20,7 +20,7 @@ const SITEMAP_ENTRY = "src/app/sitemap.ts";
 const TEMPLATES_ENTRY = "src/lib/templates.ts";
 const KITS_ENTRY = "src/lib/kits.ts";
 
-compile([SITEMAP_ENTRY, TEMPLATES_ENTRY, KITS_ENTRY]);
+compile([SITEMAP_ENTRY, TEMPLATES_ENTRY, KITS_ENTRY, "src/lib/server/site-url.ts"]);
 
 clearModuleCache();
 injectFakeModule("lib/server/catalog-db", {
@@ -128,10 +128,20 @@ test("completude (achado de auditoria — faltava o inverso dos 2 testes acima):
 });
 
 test("nenhuma URL do sitemap usa localhost quando NEXT_PUBLIC_SITE_URL não está definida — usa o fallback documentado", async () => {
-  const urls = (await sitemap()).map((entry) => entry.url);
-  // Em ambiente de teste NEXT_PUBLIC_SITE_URL não está setada, então o
-  // fallback ("http://localhost:3000") é o comportamento correto aqui —
-  // este teste apenas documenta/trava esse contrato, não afirma que é
-  // assim em Preview/Production (lá a variável está setada).
-  assert.ok(urls.every((u) => u.startsWith("http://localhost:3000")));
+  // Achado da revisão de 2026-12-06: este teste dependia de
+  // `NEXT_PUBLIC_SITE_URL` estar AUSENTE no processo — verdade numa
+  // máquina local, falso no build da Vercel (lá é uma variável de
+  // configuração real do ambiente Preview, sempre presente). Força a
+  // ausência explicitamente aqui (nunca presume o ambiente onde o
+  // teste roda) e restaura o valor original depois, mesmo em caso de
+  // falha — determinístico em qualquer ambiente.
+  const original = process.env.NEXT_PUBLIC_SITE_URL;
+  delete process.env.NEXT_PUBLIC_SITE_URL;
+  try {
+    const urls = (await sitemap()).map((entry) => entry.url);
+    assert.ok(urls.every((u) => u.startsWith("http://localhost:3000")));
+  } finally {
+    if (original === undefined) delete process.env.NEXT_PUBLIC_SITE_URL;
+    else process.env.NEXT_PUBLIC_SITE_URL = original;
+  }
 });

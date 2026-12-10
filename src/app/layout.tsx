@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Fraunces, Karla } from "next/font/google";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
+import { resolveSiteUrl } from "@/lib/server/site-url";
 import "./globals.css";
 
 const fraunces = Fraunces({
@@ -26,12 +27,17 @@ const karla = Karla({
 
 /**
  * Base para resolver URLs relativas em metadados (ex.: imagens de Open
- * Graph) — mesmo fallback (`NEXT_PUBLIC_SITE_URL` ausente → localhost) já
- * usado em sitemap.ts/robots.ts/actions.ts, nunca um domínio novo
- * inventado aqui. Sem confirmação de domínio de produção no projeto (ver
- * Fase 4.3), fica em localhost até essa variável ser configurada.
+ * Graph) — `resolveSiteUrl()` (achado da auditoria de 2026-12-08),
+ * mesma validação usada em sitemap.ts/robots.ts/actions.ts. Sem canal
+ * de erro pra um crawler/rede social, cai no mesmo localhost de antes
+ * só na ausência/invalidez em produção (nunca observado), mas agora
+ * logado, nunca silencioso.
  */
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+const resolvedSiteUrl = resolveSiteUrl();
+if (!resolvedSiteUrl) {
+  console.error("layout.tsx: NEXT_PUBLIC_SITE_URL ausente ou inválida — metadados apontariam para localhost");
+}
+const siteUrl = resolvedSiteUrl ?? "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

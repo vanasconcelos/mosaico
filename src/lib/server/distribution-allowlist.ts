@@ -13,23 +13,30 @@
  * função abaixo, antes de qualquer custo de I/O ou de criar o client
  * admin.
  *
- * Deliberadamente vazia até que a inspeção visual individual (protocolo
- * em docs/canva-protocolo-auditoria-manual.md, feita só pela Ana) aprove
- * um slug — nunca presumir aprovação, nunca usar um fallback permissivo.
+ * Deliberadamente vazia — nenhum dos 323 templates foi liberado ainda.
+ * Populá-la é uma ação técnica própria, distinta da decisão comercial já
+ * tomada (ver docs/canva-content-license-parecer-comercial.md, seção
+ * 6-B) — a decisão de vender não enche esta lista sozinha.
  *
- * Alterar esta lista é a ÚNICA ação esperada pra liberar um template:
- * adicionar o slug aqui só depois de ele estar classificado como
- * "Aprovado" ou "Aprovado com restrições" em
- * docs/canva-licenciamento-inventario.csv — nunca antes.
+ * Regra reescrita em 2026-12-08 (docs/distribuicao-323-templates-
+ * proposta-tecnica.md): até então, exigia-se evidência de licenciamento
+ * preenchida linha a linha, por slug, nos 5 CSVs
+ * (docs/canva-licenciamento-*.csv). Isso deixou de ser requisito
+ * bloqueante — a responsável encerrou essa exigência em 2026-12-07,
+ * substituindo-a por uma declaração única em nível de projeto
+ * (docs/declaracao-licenciamento-323-templates.json), cobrindo os 323
+ * templates dos seis kits existentes. Os CSVs continuam existindo e
+ * sendo honestos sobre o que nunca foi verificado individualmente (ver
+ * `scripts/licensing-report.mjs`) — só não são mais o que libera um slug
+ * aqui.
  *
  * `node scripts/validate-distribution-allowlist.mjs` (rodado a cada
- * `npm run build`) é uma camada extra de defesa sobre esta mesma regra:
- * confere, para qualquer slug que já esteja aqui, se existe evidência
- * completa registrada nos CSVs de licenciamento (classificação
- * concluída, aprovação explícita, evidência/data/responsável
- * preenchidos) — comportamento restritivo (falha) se os CSVs estiverem
- * ausentes ou malformados. Hoje, com a lista vazia, não há nenhum slug
- * para validar.
+ * `npm run build`) é a camada de defesa sobre esta lista: para qualquer
+ * slug já presente aqui, confere que ele corresponde a um template real
+ * do catálogo E que o kit desse template está dentro do escopo da
+ * declaração — comportamento restritivo (falha) se a declaração estiver
+ * ausente, malformada ou incompleta. Hoje, com a lista vazia, não há
+ * nenhum slug para validar.
  */
 const DISTRIBUTION_ALLOWLIST: ReadonlySet<string> = new Set([
   // Vazio de propósito — nenhum dos 323 templates foi aprovado ainda.

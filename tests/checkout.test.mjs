@@ -21,7 +21,21 @@ const ROUTE_ENTRY = "src/app/api/checkout/route.ts";
 
 // Variáveis sintéticas, só neste processo de teste — nunca gravadas em
 // arquivo, nunca lidas de .env.local.
-const ORIGINAL_ENV = { ...process.env };
+//
+// `restoreEnv` (achado da revisão de 2026-12-06): antes, restaurava
+// pro que estivesse ambiente no processo QUANDO O ARQUIVO CARREGOU
+// (`{ ...process.env }`), o que só produz "nenhuma variável do
+// Mercado Pago configurada" quando o processo que roda o teste já não
+// tinha essas variáveis — verdade numa máquina local, falso no build
+// da Vercel (onde `MERCADOPAGO_ACCESS_TOKEN`/`MERCADOPAGO_ENV`/
+// `NEXT_PUBLIC_SITE_URL` são segredos/config REAIS do ambiente Preview,
+// sempre presentes durante `npm run build`). O teste "sem variáveis
+// configuradas" (abaixo) então herdava essas variáveis reais de volta
+// e passava a receber 200 em vez do 501 esperado — não por um bug na
+// rota, só por este teste nunca ter forçado de verdade a ausência.
+// Agora `restoreEnv` APAGA explicitamente só as variáveis que esta
+// rota lê (nunca restaura "o que havia antes") — determinístico em
+// qualquer ambiente, local ou Vercel.
 function setSyntheticEnv() {
   process.env.MERCADOPAGO_ACCESS_TOKEN = "TEST-synthetic-unit-test-token";
   process.env.MERCADOPAGO_ENV = "test";
@@ -30,15 +44,18 @@ function setSyntheticEnv() {
   delete process.env.NODE_ENV;
 }
 function restoreEnv() {
-  for (const k of Object.keys(process.env)) delete process.env[k];
-  Object.assign(process.env, ORIGINAL_ENV);
+  delete process.env.MERCADOPAGO_ACCESS_TOKEN;
+  delete process.env.MERCADOPAGO_ENV;
+  delete process.env.NEXT_PUBLIC_SITE_URL;
+  delete process.env.VERCEL_ENV;
+  delete process.env.NODE_ENV;
 }
 
 test.after(() => restoreEnv());
 
 compile([ROUTE_ENTRY, "src/lib/server/mercadopago.ts", "src/lib/pricing.ts"]);
 
-function loadRouteWith({ claims, createImpl }) {
+function loadRouteWith({ claims, createImpl, profile = { has_paid_access: false }, profileError = null }) {
   clearModuleCache();
 
   injectFakeModule("lib/supabase/server", {
@@ -49,6 +66,23 @@ function loadRouteWith({ claims, createImpl }) {
             if (!claims) return { data: null, error: { message: "no session" } };
             return { data: { claims }, error: null };
           },
+        },
+        from(table) {
+          if (table !== "profiles") throw new Error(`fake não implementa from("${table}")`);
+          return {
+            select(columns) {
+              if (columns !== "has_paid_access") throw new Error(`fake não implementa select("${columns}")`);
+              return {
+                eq() {
+                  return {
+                    async maybeSingle() {
+                      return { data: profile, error: profileError };
+                    },
+                  };
+                },
+              };
+            },
+          };
         },
       };
     },
@@ -124,6 +158,67 @@ test("preço enviado à Preference é sempre o valor canônico do servidor", asy
   assert.ok(args.body.back_urls.success.startsWith("http://localhost:3000"));
   restoreSdk();
 });
+
+test("usuário que já tem acesso global -> 409, NUNCA cria uma Preference nova (evita cobrar de novo quem já comprou)", async () => {
+  setSyntheticEnv();
+  const { mod, getCapturedArgs, restoreSdk } = loadRouteWith({
+    claims: { sub: "user-already-paid" },
+    profile: { has_paid_access: true },
+  });
+  const { status, body } = await callRoute(mod);
+  assert.equal(status, 409);
+  assert.equal(body.error, "already_has_access");
+  assert.equal(getCapturedArgs(), null, "nunca deve chegar a chamar Preference.create para quem já tem acesso");
+  restoreSdk();
+});
+
+test("falha ao consultar has_paid_access -> fail-OPEN de propósito, segue o checkout normalmente (nunca bloqueia uma compra legítima por uma falha transitória de leitura)", async () => {
+  setSyntheticEnv();
+  const { mod, getCapturedArgs, restoreSdk } = loadRouteWith({
+    claims: { sub: "user-1" },
+    profile: null,
+    profileError: { code: "08006" },
+  });
+  const { status } = await callRoute(mod);
+  assert.equal(status, 200);
+  assert.ok(getCapturedArgs(), "deve ter criado a Preference mesmo com a consulta de perfil falhando");
+  restoreSdk();
+});
+
+test("revisita: chamar a rota de novo, mais de uma vez, pra quem já tem acesso -> sempre 409, nunca cria Preference em nenhuma das vezes", async () => {
+  setSyntheticEnv();
+  const { mod, getCapturedArgs, restoreSdk } = loadRouteWith({
+    claims: { sub: "user-already-paid" },
+    profile: { has_paid_access: true },
+  });
+  const primeira = await callRoute(mod);
+  const segunda = await callRoute(mod);
+  assert.equal(primeira.status, 409);
+  assert.equal(segunda.status, 409);
+  assert.equal(getCapturedArgs(), null);
+  restoreSdk();
+});
+
+test(
+  "CARACTERIZAÇÃO (limitação conhecida, não corrigida nesta revisão pontual): duas requisições " +
+    "verdadeiramente CONCORRENTES de quem ainda NÃO tem acesso passam as duas pela checagem antes de " +
+    "qualquer uma virar 'paga' — cada uma cria sua própria Preference. Isso nunca cobra duas vezes por " +
+    "si só (cobra só se o usuário realmente pagar as duas); fechar esse intervalo exigiria uma " +
+    "idempotencyKey determinística na própria chamada ao Mercado Pago (Preference.create aceita " +
+    "requestOptions.idempotencyKey) — mudança de comportamento fora do escopo desta revisão, que tratou " +
+    "só do caso 'já pago'.",
+  async () => {
+    setSyntheticEnv();
+    const { mod, restoreSdk } = loadRouteWith({
+      claims: { sub: "user-not-yet-paid" },
+      profile: { has_paid_access: false },
+    });
+    const [a, b] = await Promise.all([callRoute(mod), callRoute(mod)]);
+    assert.equal(a.status, 200);
+    assert.equal(b.status, 200);
+    restoreSdk();
+  },
+);
 
 test("falha da API do Mercado Pago -> 502, nunca 200 nem 500 genérico", async () => {
   setSyntheticEnv();

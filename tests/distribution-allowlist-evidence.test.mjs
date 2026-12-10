@@ -1,10 +1,12 @@
-// Testa scripts/validate-distribution-allowlist.mjs — a validação de
-// evidência exigida pela proposta aprovada em 2026-11-30 ("proteção
-// gradual e consistente dos 323 templates"). Usa diretórios de CSV
-// sintéticos (nunca os reais de docs/) para exercitar os cenários de
-// risco: evidência completa, campo faltando, CSV ausente/malformado
-// (comportamento restritivo), e ausência de qualquer exceção para os
-// 9 templates do lote-piloto.
+// Testa scripts/validate-distribution-allowlist.mjs — reescrito em
+// 2026-12-08 junto com o próprio script (docs/distribuicao-323-templates-
+// proposta-tecnica.md): a evidência aceita deixou de ser 323 linhas de
+// CSV e passou a ser uma única declaração de projeto
+// (docs/declaracao-licenciamento-323-templates.json). Usa declarações
+// sintéticas (nunca a real de docs/) para exercitar os cenários de
+// risco: declaração ausente/malformada (comportamento restritivo), slug
+// fora do escopo declarado, slug que não corresponde a nenhum template
+// real, e ausência de qualquer exceção especial por slug.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -12,204 +14,371 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  CSV_FILES,
-  loadCsvSourcesOrError,
-  validateSlugEvidence,
+  loadDeclarationOrError,
+  validateSlugAgainstDeclaration,
   validateAllowlistEvidence,
+  DEFAULT_DECLARATION_PATH,
 } from "../scripts/validate-distribution-allowlist.mjs";
 
-const HEADER =
-  "Kit,Nome do template,Slug,Categoria,Link editável do Canva,Quantidade de páginas,Link verificado / revisão visual (Ana),Elementos Pro identificados?,Elementos gratuitos identificados?,Elementos próprios/externos?,Classificação final,Evidência ou observação,Data da conferência,Conferido por,Aprovado para distribuição (allowlist)";
+const REAL_TEMPLATES = [
+  { slug: "t1", kitSlug: "social-media" },
+  { slug: "t2", kitSlug: "advogados" },
+  { slug: "t3", kitSlug: "hof" }, // kit futuro, sem conteúdo real — nunca deveria estar no escopo
+];
 
-function rowComEvidenciaCompleta(slug) {
-  return `X,Y,${slug},Feed,https://canva.link/x,1,Link correto,Gratuito confirmado,Gratuito confirmado,Gratuito confirmado,Gratuito confirmado,"Verificado elemento a elemento",2026-11-30,Ana,Aprovado`;
+function declaracaoValida(overrides = {}) {
+  return {
+    responsavel: "Ana",
+    data: "2026-12-07",
+    origem: "teste",
+    escopo: { descricao: "seis kits existentes", kits: ["social-media", "advogados"] },
+    declaracoes: ["os templates usam só elementos gratuitos"],
+    referencia: "docs/canva-content-license-parecer-comercial.md",
+    ...overrides,
+  };
 }
 
-function rowSemEvidencia(slug) {
-  return `X,Y,${slug},Feed,https://canva.link/x,1,Pendente,Pendente de verificação,Pendente de verificação,Pendente de verificação,Pendente de verificação,,,,Pendente de aprovação`;
+function writeDeclaracao(obj) {
+  const dir = mkdtempSync(path.join(tmpdir(), "mosaico-declaracao-"));
+  const filePath = path.join(dir, "declaracao.json");
+  writeFileSync(filePath, typeof obj === "string" ? obj : JSON.stringify(obj), "utf8");
+  return { dir, filePath };
 }
 
-/** Cria um diretório temporário com os 5 CSVs — 1 linha (dada) no
- * primeiro arquivo (`canva-licenciamento-inventario.csv`), os outros 4
- * só com cabeçalho (nenhum template real neles neste teste). */
-function makeDocsDir(rows) {
-  const dir = mkdtempSync(path.join(tmpdir(), "mosaico-allowlist-evidence-"));
-  for (const fileName of CSV_FILES) {
-    const isMaster = fileName === "canva-licenciamento-inventario.csv";
-    const content = isMaster ? [HEADER, ...rows].join("\n") + "\n" : HEADER + "\n";
-    writeFileSync(path.join(dir, fileName), content, "utf8");
-  }
-  return dir;
-}
-
-test("validateSlugEvidence: evidência completa -> ok", () => {
-  const record = {
-    "Classificação final": "Gratuito confirmado",
-    "Aprovado para distribuição (allowlist)": "Aprovado",
-    "Evidência ou observação": "Verificado elemento a elemento",
-    "Data da conferência": "2026-11-30",
-    "Conferido por": "Ana",
-  };
-  assert.deepEqual(validateSlugEvidence(record), { ok: true, reasons: [] });
-});
-
-test("validateSlugEvidence: classificação ainda pendente -> inválido, motivo nomeado", () => {
-  const record = {
-    "Classificação final": "Pendente de verificação",
-    "Aprovado para distribuição (allowlist)": "Aprovado",
-    "Evidência ou observação": "x",
-    "Data da conferência": "2026-11-30",
-    "Conferido por": "Ana",
-  };
-  const result = validateSlugEvidence(record);
-  assert.equal(result.ok, false);
-  assert.ok(result.reasons.some((r) => r.includes("Classificação final não concluída")));
-});
-
-test("validateSlugEvidence: classificação concluída mas decisão de aprovação ainda 'Pendente de aprovação' -> inválido", () => {
-  const record = {
-    "Classificação final": "Gratuito confirmado",
-    "Aprovado para distribuição (allowlist)": "Pendente de aprovação",
-    "Evidência ou observação": "x",
-    "Data da conferência": "2026-11-30",
-    "Conferido por": "Ana",
-  };
-  const result = validateSlugEvidence(record);
-  assert.equal(result.ok, false);
-  assert.ok(result.reasons.some((r) => r.includes('não é "Aprovado"')));
-});
-
-test("validateSlugEvidence: falta Evidência/Data/Conferido por -> inválido, cada ausência nomeada", () => {
-  const record = {
-    "Classificação final": "Gratuito confirmado",
-    "Aprovado para distribuição (allowlist)": "Aprovado",
-    "Evidência ou observação": "",
-    "Data da conferência": "",
-    "Conferido por": "",
-  };
-  const result = validateSlugEvidence(record);
-  assert.equal(result.ok, false);
-  assert.equal(result.reasons.length, 3);
-});
-
-test("validateSlugEvidence: nenhum registro encontrado -> inválido, nunca aprovado por omissão", () => {
-  assert.deepEqual(validateSlugEvidence(undefined), {
-    ok: false,
-    reasons: ["nenhum registro de licenciamento encontrado para este slug"],
-  });
-});
-
-test("validateAllowlistEvidence: slug com evidência completa -> válido", () => {
-  const dir = makeDocsDir([rowComEvidenciaCompleta("slug-aprovado")]);
+test("loadDeclarationOrError: declaração completa -> ok", () => {
+  const { dir, filePath } = writeDeclaracao(declaracaoValida());
   try {
-    const result = validateAllowlistEvidence(["slug-aprovado"], dir);
+    const result = loadDeclarationOrError(filePath);
     assert.equal(result.ok, true);
-    assert.deepEqual(result.valid, ["slug-aprovado"]);
+    assert.equal(result.declaration.responsavel, "Ana");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadDeclarationOrError: arquivo ausente -> erro nomeado", () => {
+  const result = loadDeclarationOrError("/caminho/que/nao/existe.json");
+  assert.equal(result.ok, false);
+  assert.ok(result.error.includes("ausente"));
+});
+
+test("loadDeclarationOrError: JSON inválido -> erro nomeado", () => {
+  const { dir, filePath } = writeDeclaracao("{ isso não é json");
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes("JSON válido"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadDeclarationOrError: campo obrigatório ausente (responsavel) -> erro nomeado", () => {
+  const sem = declaracaoValida();
+  delete sem.responsavel;
+  const { dir, filePath } = writeDeclaracao(sem);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes('"responsavel"'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadDeclarationOrError: escopo sem nenhum kit -> erro nomeado", () => {
+  const sem = declaracaoValida({ escopo: { descricao: "x", kits: [] } });
+  const { dir, filePath } = writeDeclaracao(sem);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes("escopo"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- Correção 1 (auditoria de 2026-12-10): "declaracoes" com item vazio/inválido ---
+
+test('loadDeclarationOrError: "declaracoes" = [""] (string vazia) -> reprovado, nunca aceito só por ter 1 elemento', () => {
+  const invalida = declaracaoValida({ declaracoes: [""] });
+  const { dir, filePath } = writeDeclaracao(invalida);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes("declaracoes"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDeclarationOrError: "declaracoes" com item só de espaços ("   ") -> reprovado', () => {
+  const invalida = declaracaoValida({ declaracoes: ["texto legítimo", "   "] });
+  const { dir, filePath } = writeDeclaracao(invalida);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes("declaracoes"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDeclarationOrError: "declaracoes" com item que não é string (número) -> reprovado', () => {
+  const invalida = declaracaoValida({ declaracoes: ["texto legítimo", 42] });
+  const { dir, filePath } = writeDeclaracao(invalida);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes("declaracoes"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDeclarationOrError: "declaracoes" só com strings não vazias (conteúdo legítimo preservado) -> ok', () => {
+  const valida = declaracaoValida({ declaracoes: ["item um", "item dois"] });
+  const { dir, filePath } = writeDeclaracao(valida);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.declaration.declaracoes, ["item um", "item dois"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- Correção 2 (auditoria de 2026-12-10): template real sem kitSlug ---
+// Template SINTÉTICO, construído só para este teste — nunca lê nem altera
+// src/lib/templates.ts nem nenhum template real.
+
+test("validateSlugAgainstDeclaration: template real mas SEM kitSlug (null) -> reprovado, nenhum slug autorizado por esse caminho", () => {
+  const templateSemKit = { slug: "template-orfao", kitSlug: null };
+  const result = validateSlugAgainstDeclaration("template-orfao", templateSemKit, declaracaoValida());
+  assert.equal(result.ok, false);
+  assert.ok(result.reasons[0].includes("fora do escopo declarado"));
+});
+
+test("validateSlugAgainstDeclaration: template real com kitSlug undefined -> reprovado da mesma forma", () => {
+  const templateSemKit = { slug: "template-orfao-2" };
+  const result = validateSlugAgainstDeclaration("template-orfao-2", templateSemKit, declaracaoValida());
+  assert.equal(result.ok, false);
+});
+
+test("validateAllowlistEvidence: template sem kitSlug na allowlist -> falha de forma segura (reprovado, nunca lança exceção)", () => {
+  const { dir, filePath } = writeDeclaracao(declaracaoValida());
+  try {
+    const templatesComOrfao = [...REAL_TEMPLATES, { slug: "template-orfao", kitSlug: null }];
+    assert.doesNotThrow(() => {
+      const result = validateAllowlistEvidence(["t1", "template-orfao"], { declarationPath: filePath, realTemplates: templatesComOrfao });
+      assert.equal(result.ok, false);
+      assert.deepEqual(result.valid, ["t1"]);
+      assert.equal(result.invalid[0].slug, "template-orfao");
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- Correção 3 (auditoria de 2026-12-10): cobertura individual dos 5 campos obrigatórios ---
+// Cada campo: ausência própria + valor presente mas inválido/vazio.
+
+test('loadDeclarationOrError: "data" ausente -> erro nomeado', () => {
+  const sem = declaracaoValida();
+  delete sem.data;
+  const { dir, filePath } = writeDeclaracao(sem);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes('"data"'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDeclarationOrError: "data" presente mas vazia ("") -> erro nomeado', () => {
+  const invalida = declaracaoValida({ data: "" });
+  const { dir, filePath } = writeDeclaracao(invalida);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes('"data"'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDeclarationOrError: "escopo" ausente -> erro nomeado', () => {
+  const sem = declaracaoValida();
+  delete sem.escopo;
+  const { dir, filePath } = writeDeclaracao(sem);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes('"escopo"'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDeclarationOrError: "escopo" presente mas sem "descricao" -> erro nomeado', () => {
+  const invalida = declaracaoValida({ escopo: { descricao: "", kits: ["social-media"] } });
+  const { dir, filePath } = writeDeclaracao(invalida);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes("escopo"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDeclarationOrError: "declaracoes" ausente (campo inteiro, não só vazio) -> erro nomeado', () => {
+  const sem = declaracaoValida();
+  delete sem.declaracoes;
+  const { dir, filePath } = writeDeclaracao(sem);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes('"declaracoes"'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDeclarationOrError: "referencia" ausente -> erro nomeado', () => {
+  const sem = declaracaoValida();
+  delete sem.referencia;
+  const { dir, filePath } = writeDeclaracao(sem);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes('"referencia"'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDeclarationOrError: "referencia" presente mas vazia ("") -> erro nomeado', () => {
+  const invalida = declaracaoValida({ referencia: "" });
+  const { dir, filePath } = writeDeclaracao(invalida);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes('"referencia"'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDeclarationOrError: "responsavel" presente mas vazio ("") -> erro nomeado (complementa o teste já existente de campo ausente)', () => {
+  const invalida = declaracaoValida({ responsavel: "" });
+  const { dir, filePath } = writeDeclaracao(invalida);
+  try {
+    const result = loadDeclarationOrError(filePath);
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes('"responsavel"'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("validateSlugAgainstDeclaration: slug real, kit dentro do escopo -> ok", () => {
+  const result = validateSlugAgainstDeclaration("t1", REAL_TEMPLATES[0], declaracaoValida());
+  assert.deepEqual(result, { ok: true, reasons: [] });
+});
+
+test("validateSlugAgainstDeclaration: slug que não existe no catálogo real -> inválido, nunca aprovado por omissão", () => {
+  const result = validateSlugAgainstDeclaration("slug-inventado", undefined, declaracaoValida());
+  assert.equal(result.ok, false);
+  assert.ok(result.reasons[0].includes("não corresponde a nenhum template real"));
+});
+
+test("validateSlugAgainstDeclaration: slug real mas de kit FORA do escopo declarado (ex.: um dos 5 kits futuros) -> inválido", () => {
+  const result = validateSlugAgainstDeclaration("t3", REAL_TEMPLATES[2], declaracaoValida());
+  assert.equal(result.ok, false);
+  assert.ok(result.reasons[0].includes("fora do escopo declarado"));
+});
+
+test("validateAllowlistEvidence: slugs reais dentro do escopo -> todos válidos", () => {
+  const { dir, filePath } = writeDeclaracao(declaracaoValida());
+  try {
+    const result = validateAllowlistEvidence(["t1", "t2"], { declarationPath: filePath, realTemplates: REAL_TEMPLATES });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.valid.sort(), ["t1", "t2"]);
     assert.equal(result.invalid.length, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("validateAllowlistEvidence: slug sem evidência -> inválido, allowlist inteira reprovada", () => {
-  const dir = makeDocsDir([rowSemEvidencia("slug-pendente")]);
+test("validateAllowlistEvidence: slug de kit futuro (hof) reprova mesmo com declaração válida -- nunca aprovado por omissão", () => {
+  const { dir, filePath } = writeDeclaracao(declaracaoValida());
   try {
-    const result = validateAllowlistEvidence(["slug-pendente"], dir);
+    const result = validateAllowlistEvidence(["t1", "t3"], { declarationPath: filePath, realTemplates: REAL_TEMPLATES });
     assert.equal(result.ok, false);
-    assert.equal(result.valid.length, 0);
-    assert.equal(result.invalid[0].slug, "slug-pendente");
+    assert.deepEqual(result.valid, ["t1"]);
+    assert.equal(result.invalid[0].slug, "t3");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("validateAllowlistEvidence: comportamento restritivo quando um CSV está AUSENTE — toda a allowlist é reprovada, nunca 'sem erro, deve estar ok'", () => {
-  const dir = makeDocsDir([rowComEvidenciaCompleta("slug-aprovado")]);
+test("validateAllowlistEvidence: comportamento restritivo quando a declaração está AUSENTE — toda a allowlist é reprovada", () => {
+  const result = validateAllowlistEvidence(["t1"], { declarationPath: "/caminho/inexistente.json", realTemplates: REAL_TEMPLATES });
+  assert.equal(result.ok, false);
+  assert.ok(result.declarationError.includes("ausente"));
+  assert.equal(result.valid.length, 0);
+  assert.equal(result.invalid[0].slug, "t1");
+});
+
+test("validateAllowlistEvidence: allowlist vazia -> sempre ok, mesmo com declaração ausente (nada para validar, nada bloqueado)", () => {
+  const result = validateAllowlistEvidence([], { declarationPath: "/caminho/inexistente.json", realTemplates: REAL_TEMPLATES });
+  assert.equal(result.ok, true);
+  assert.equal(result.valid.length, 0);
+  assert.equal(result.invalid.length, 0);
+});
+
+test("sem exceção especial: um slug do lote-piloto (9 templates com aprovação visual) segue a MESMA regra de escopo que qualquer outro", () => {
+  const piloto = { slug: "contrato-honorarios-advocaticios", kitSlug: "advogados" };
+  const { dir, filePath } = writeDeclaracao(declaracaoValida());
   try {
-    rmSync(path.join(dir, "canva-licenciamento-feed.csv"));
-    const result = validateAllowlistEvidence(["slug-aprovado"], dir);
-    assert.equal(result.ok, false);
-    assert.ok(result.csvError.includes("ausente"));
-    assert.equal(result.valid.length, 0);
-    assert.equal(result.invalid[0].slug, "slug-aprovado");
+    const result = validateAllowlistEvidence(["contrato-honorarios-advocaticios"], {
+      declarationPath: filePath,
+      realTemplates: [piloto],
+    });
+    assert.equal(result.ok, true, "válido pelo MESMO motivo que qualquer outro slug de 'advogados' — nunca por ser do lote-piloto");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("validateAllowlistEvidence: comportamento restritivo quando falta uma coluna esperada (CSV desatualizado/malformado)", () => {
-  const dir = makeDocsDir([rowComEvidenciaCompleta("slug-aprovado")]);
-  try {
-    const headerSemColuna = HEADER.replace(",Aprovado para distribuição (allowlist)", "");
-    writeFileSync(
-      path.join(dir, "canva-licenciamento-inventario.csv"),
-      `${headerSemColuna}\n`,
-      "utf8",
-    );
-    const result = loadCsvSourcesOrError(dir);
-    assert.equal(result.ok, false);
-    assert.ok(result.error.includes("Aprovado para distribuição"));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+// --- Ponta a ponta contra a declaração real e a allowlist real ---
 
-test("validateAllowlistEvidence: allowlist vazia -> sempre ok, mesmo com CSV ausente (nada para validar, nada bloqueado)", () => {
-  const dir = makeDocsDir([]);
-  try {
-    rmSync(path.join(dir, "canva-licenciamento-carrossel.csv"));
-    const result = validateAllowlistEvidence([], dir);
-    assert.equal(result.ok, true);
-    assert.equal(result.valid.length, 0);
-    assert.equal(result.invalid.length, 0);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("sem exceção para o lote-piloto: um slug de 'Documento N' (lote-piloto) sem evidência completa é reprovado exatamente como qualquer outro", () => {
-  // "Link verificado" preenchido (conferência de IDENTIDADE, já
-  // concluída para os 9) não é evidência de LICENCIAMENTO — o teste
-  // confirma que isso, por si só, nunca aprova o slug.
-  const rows = [
-    `Institucional Advocacia,Documento 1,contrato-honorarios-advocaticios,Conteúdo Jurídico,https://canva.link/x,3,"Link correto, conferido",Pendente de verificação,Pendente de verificação,Pendente de verificação,Pendente de verificação,,,,Pendente de aprovação`,
-  ];
-  const dir = makeDocsDir(rows);
-  try {
-    const result = validateAllowlistEvidence(["contrato-honorarios-advocaticios"], dir);
-    assert.equal(result.ok, false);
-    assert.equal(result.invalid[0].slug, "contrato-honorarios-advocaticios");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-// --- Ponta a ponta contra os CSVs reais e a allowlist real ---
-
-/**
- * Hoje os 5 CSVs reais em `docs/` ainda não têm a coluna "Aprovado
- * para distribuição (allowlist)" (ela nasce junto da auditoria de
- * licenciamento, uma frente de trabalho separada, em andamento) — o
- * comportamento restritivo do validador marca isso como `csvError`,
- * nunca como "sem erro, deve estar tudo bem". Mesmo assim, com a
- * allowlist vazia (nenhum slug pra validar), o resultado continua `ok:
- * true` — é exatamente esse par (erro real registrado + build nunca
- * bloqueado por um catálogo vazio) que este teste trava contra os
- * arquivos reais, não um estado hipotético.
- */
-test("ponta a ponta: contra os CSVs reais em docs/ e a allowlist real (hoje vazia) -> ok trivialmente, mesmo com os CSVs ainda sem a coluna da auditoria de licenciamento (frente separada, em andamento)", async () => {
+test("ponta a ponta: contra a declaração real em docs/ e a allowlist real (hoje vazia) -> ok trivialmente", async () => {
   const { compile, requireCompiled } = await import("./helpers/compile.mjs");
-  compile(["src/lib/server/distribution-allowlist.ts"]);
+  compile(["src/lib/server/distribution-allowlist.ts", "src/lib/templates.ts"]);
   const { getDistributionAllowlistSlugs } = requireCompiled("src/lib/server/distribution-allowlist.ts");
-  const realDocsDir = path.join(path.dirname(path.dirname(new URL(import.meta.url).pathname)), "docs");
+  const { getAllTemplates } = requireCompiled("src/lib/templates.ts");
 
   const allowlistSlugs = getDistributionAllowlistSlugs();
-  assert.equal(allowlistSlugs.length, 0, "achado real: a allowlist continua vazia — nenhum dos 323 templates foi aprovado ainda");
+  assert.equal(allowlistSlugs.length, 0, "achado real: a allowlist continua vazia — nenhum dos 323 templates foi liberado ainda");
 
-  const result = validateAllowlistEvidence(allowlistSlugs, realDocsDir);
-  assert.equal(result.ok, true, "lista vazia nunca bloqueia o build, mesmo com os CSVs reportando erro");
-  assert.ok(
-    typeof result.csvError === "string" && result.csvError.includes("Aprovado para distribuição (allowlist)"),
-    "achado real de hoje: os 5 CSVs ainda não têm essa coluna (auditoria de licenciamento em andamento, frente separada) — registrado aqui pra este teste falhar sozinho, nunca silenciosamente, no dia em que a coluna existir e a mensagem puder ser simplificada",
-  );
+  const result = validateAllowlistEvidence(allowlistSlugs, { realTemplates: getAllTemplates() });
+  assert.equal(result.ok, true, "lista vazia nunca bloqueia o build, com declaração presente ou ausente");
+});
+
+test("ponta a ponta: a declaração real está bem formada e cobre os 323 templates reais dos 6 kits existentes", async () => {
+  const { compile, requireCompiled } = await import("./helpers/compile.mjs");
+  compile(["src/lib/templates.ts"]);
+  const { getAllTemplates } = requireCompiled("src/lib/templates.ts");
+  const realTemplates = getAllTemplates();
+
+  const loaded = loadDeclarationOrError(DEFAULT_DECLARATION_PATH);
+  assert.equal(loaded.ok, true, loaded.error);
+
+  const todosOsSlugs = realTemplates.map((t) => t.slug);
+  const result = validateAllowlistEvidence(todosOsSlugs, { realTemplates });
+  assert.equal(result.valid.length, 323, "a declaração real deve cobrir os 323 templates reais, se eles estivessem todos na allowlist");
+  assert.equal(result.invalid.length, 0);
 });

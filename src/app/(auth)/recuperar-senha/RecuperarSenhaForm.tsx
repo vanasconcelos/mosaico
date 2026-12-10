@@ -10,6 +10,38 @@ const initialState: RecuperarSenhaState = { error: null, sent: false };
 const inputClass =
   "mt-1 w-full rounded-[3px] border border-mosaico-border/40 bg-mosaico-bg px-4 py-3 font-sans text-mosaico-ink outline-none focus:border-mosaico-accent-deep";
 
+const GENERIC_ERROR = "Não foi possível enviar agora. Tente de novo.";
+
+/** Achado da auditoria de 2026-12-08: toda falha (rate limit, serviço
+ * de e-mail fora do ar, configuração ausente) caía na mesma frase
+ * genérica — nunca orientava quem bateu num limite de verdade a
+ * esperar, por exemplo. Códigos confirmados na documentação oficial
+ * do Supabase Auth, nenhum inventado.
+ *
+ * `email_address_not_authorized` (achado da auditoria de 2026-12-08,
+ * via documentação oficial): o serviço de e-mail EMBUTIDO do
+ * Supabase — usado enquanto nenhum SMTP próprio estiver configurado
+ * em Authentication > Emails — só envia pra endereços que sejam
+ * membros da organização do projeto no painel, e tem um limite de
+ * envio por hora baixo o bastante pra aparecer numa sessão comum de
+ * testes (é o que `over_email_send_rate_limit`, acima, cobre). Essa
+ * mensagem nunca confirma nem nega se a conta existe — só que o
+ * ENVIO em si não está disponível pra esse endereço hoje.
+ */
+function messageForRecuperarSenhaError(error: string): string {
+  switch (error) {
+    case "over_email_send_rate_limit":
+      return "Muitas tentativas em pouco tempo. Aguarde um pouco antes de tentar de novo.";
+    case "validation_failed":
+    case "email_address_invalid":
+      return "Confira se o e-mail foi digitado corretamente.";
+    case "email_address_not_authorized":
+      return "Não foi possível enviar e-mail para este endereço no momento. Entre em contato com o suporte.";
+    default:
+      return GENERIC_ERROR;
+  }
+}
+
 export function RecuperarSenhaForm() {
   const [state, formAction, pending] = useActionState(
     recuperarSenhaAction,
@@ -46,7 +78,7 @@ export function RecuperarSenhaForm() {
 
               {state.error && (
                 <p role="alert" className="font-sans text-sm text-mosaico-red">
-                  Não foi possível enviar agora. Tente de novo.
+                  {messageForRecuperarSenhaError(state.error)}
                 </p>
               )}
 

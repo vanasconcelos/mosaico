@@ -1,0 +1,22 @@
+{
+  "responsavel": "Ana",
+  "data": "2026-12-07",
+  "origem": "Declaração feita diretamente em conversa com o assistente, registrada na sessão de trabalho de 2026-12-07/08 e formalizada em docs/canva-content-license-parecer-comercial.md, seção 6-B",
+  "escopo": {
+    "descricao": "Os 323 templates dos seis kits com conteúdo real — exclui explicitamente os cinco kits ainda sem conteúdo",
+    "kits": [
+      "social-media",
+      "advogados",
+      "consultoria-empresarial",
+      "personal-trainer",
+      "nutricao-esportiva",
+      "contabilidade"
+    ]
+  },
+  "declaracoes": [
+    "Os 323 templates usam exclusivamente elementos gratuitos do Canva; não existem elementos Pro.",
+    "Os 323 templates estão aprovados visualmente e comercialmente para comercialização."
+  ],
+  "referencia": "docs/canva-content-license-parecer-comercial.md, seção 6-B",
+  "natureza": "Declaração de representação comercial da proprietária do negócio — não substitui, não equivale a, e não deve ser lida como verificação documental individual por template (ver docs/canva-licenciamento-*.csv, coluna \"Situação da verificação de licenciamento\", que permanece \"Pendente de verificação\" para os 323, sem exceção)."
+}

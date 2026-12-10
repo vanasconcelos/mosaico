@@ -67,15 +67,15 @@ export default function PoliticaDePrivacidadePage() {
             <div className="mx-auto mt-8 max-w-xl rounded-[3px] border border-mosaico-border/30 bg-mosaico-surface/40 px-6 py-5 text-left">
               <p className="font-sans text-sm text-mosaico-ink-soft">
                 <strong className="text-mosaico-ink">
-                  Este documento ainda está em preparação.
+                  Esta é a política de privacidade vigente do Mosaico.
                 </strong>{" "}
-                O conteúdo técnico reflete com precisão o funcionamento
-                atual do Mosaico, mas algumas informações — identificação
-                legal da empresa, canal oficial de contato e política de
-                retenção de dados — ainda não foram confirmadas e estão
-                sinalizadas abaixo. Esta página não deve ser considerada
-                uma versão final, revisada juridicamente, até que essas
-                pendências sejam resolvidas.
+                Ela reflete com precisão o tratamento de dados que a
+                plataforma efetivamente realiza hoje. Alguns pontos
+                específicos — sinalizados ao longo do texto como
+                &ldquo;Pendente de confirmação&rdquo; — ainda dependem de
+                validação jurídica formal e podem ser ajustados conforme
+                essa confirmação ocorrer; isso não compromete a
+                transparência nem a precisão do restante do documento.
               </p>
             </div>
           </div>
@@ -97,13 +97,17 @@ export default function PoliticaDePrivacidadePage() {
 
             <Secao titulo="2. Identificação da controladora">
               <p>
-                O Mosaico é operado pela pessoa ou empresa responsável
-                pela plataforma, que atua como controladora dos dados
-                pessoais tratados aqui.
+                O Mosaico é operado por uma pessoa física, sem CNPJ
+                formalizado para o projeto, que atua como controladora
+                dos dados pessoais tratados aqui, sob o nome
+                &ldquo;Mosaico&rdquo;. O canal oficial de contato está
+                na seção 13.
               </p>
               <Pendente>
-                Nome ou razão social da controladora, CNPJ (se aplicável)
-                e endereço comercial, quando necessário informá-lo.
+                Se, neste cenário — pessoa física, sem CNPJ —, é
+                necessário também publicar um endereço, e qual, ainda
+                depende de validação jurídica. Nenhum endereço foi
+                publicado sem essa confirmação.
               </Pendente>
             </Secao>
 
@@ -202,10 +206,34 @@ export default function PoliticaDePrivacidadePage() {
             </Secao>
 
             <Secao titulo="10. Retenção e exclusão de dados">
+              <p>
+                Os dados de compra são conservados pelo período
+                necessário para cumprir obrigações legais e fiscais,
+                comprovar as transações, prevenir fraudes e garantir os
+                direitos relacionados à compra. Os dados de conta
+                (e-mail e senha) são mantidos enquanto a conta estiver
+                ativa, ou enquanto houver fundamento legítimo para sua
+                conservação.
+              </p>
+              <p>
+                Pedidos de exclusão podem ser enviados para{" "}
+                <a
+                  href="mailto:falecomosaico@gmail.com"
+                  className="text-mosaico-accent-deep underline"
+                >
+                  falecomosaico@gmail.com
+                </a>{" "}
+                e são tratados manualmente, caso a caso, enquanto não
+                existir uma funcionalidade automatizada para isso. Em
+                qualquer caso, a exclusão respeita as situações em que a
+                legislação permita ou exija a conservação de
+                determinados dados.
+              </p>
               <Pendente>
-                O Mosaico ainda não tem uma rotina de exclusão de conta ou
-                um prazo definido de retenção de dados. Essa política
-                será atualizada assim que essa definição existir.
+                Esta redação segue a orientação já definida, mas
+                continua sujeita a validação jurídica geral — não deve
+                ser considerada texto definitivo até essa revisão
+                ocorrer.
               </Pendente>
             </Secao>
 
@@ -223,10 +251,10 @@ export default function PoliticaDePrivacidadePage() {
                 e revogar o consentimento, quando aplicável.
               </p>
               <Pendente>
-                O canal e o procedimento prático para exercer esses
-                direitos ainda dependem do contato oficial do Mosaico
-                (seção 13) — hoje não existe nenhum mecanismo
-                automatizado no sistema para atender a esses pedidos.
+                O canal oficial para exercer esses direitos é o
+                informado na seção 13. Hoje não existe nenhum mecanismo
+                automatizado no sistema para atender a esses pedidos —
+                são tratados manualmente, caso a caso.
               </Pendente>
             </Secao>
 
@@ -240,10 +268,19 @@ export default function PoliticaDePrivacidadePage() {
             </Secao>
 
             <Secao titulo="13. Contato">
-              <Pendente>
-                Canal oficial de contato para dúvidas sobre esta política
-                ou sobre dados pessoais — ainda não definido.
-              </Pendente>
+              <p>
+                Para dúvidas sobre esta política, sobre os dados
+                pessoais tratados pelo Mosaico, ou para exercer os
+                direitos listados na seção 11, o canal oficial de
+                contato é{" "}
+                <a
+                  href="mailto:falecomosaico@gmail.com"
+                  className="text-mosaico-accent-deep underline"
+                >
+                  falecomosaico@gmail.com
+                </a>
+                .
+              </p>
             </Secao>
           </div>
         </Container>

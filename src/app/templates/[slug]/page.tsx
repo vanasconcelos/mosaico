@@ -183,10 +183,19 @@ async function TemplateDetailData({
   template: Template;
   slug: string;
 }) {
-  const [{ hasPaidAccess, signedUrls }, hasLinkConfigured] = await Promise.all([
+  const [{ hasPaidAccess, signedUrls }, hasLinkConfigured, kit] = await Promise.all([
     resolvePaidGallery(slug),
     hasEditableLinkConfigured(slug),
+    template.kitSlug ? getKitBySlug(template.kitSlug) : Promise.resolve(undefined),
   ]);
+  // Mesmo fallback já usado em `generateMetadata` acima (nunca duplicado
+  // de outra forma): quase metade dos 323 templates ainda não tem
+  // `description` própria (achado da revisão de lançamento, 2026-12-08)
+  // — sem isto, a página mostrava o texto de preenchimento "Descrição a
+  // definir." para um comprador de verdade, em vez de reaproveitar a
+  // descrição do kit, que já existe e já é usada pelos metadados desta
+  // mesma página.
+  const description = template.description ?? kit?.description ?? null;
 
   // Mesma allowlist de distribuição (Fase 4.58) decide os 3 caminhos de
   // forma consistente (revisão de 2026-11-30): download, galeria (já
@@ -210,6 +219,7 @@ async function TemplateDetailData({
   return (
     <TemplateDetail
       template={template}
+      description={description}
       hasPaidAccess={hasPaidAccess}
       signedUrls={signedUrls}
       downloadAllowed={downloadAllowed}

@@ -17,7 +17,7 @@ const ALLOWED_CHECKOUT_HOSTS = new Set([
   "mercadopago.com.br",
 ]);
 
-function extractSafeCheckoutUrl(value: unknown): string | null {
+export function extractSafeCheckoutUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
   let url: URL;
   try {
@@ -40,6 +40,8 @@ function messageForErrorCode(code: string | null): string {
       return "A compra ainda não está disponível — estamos finalizando essa parte.";
     case "unauthenticated":
       return "Sua sessão expirou. Atualize a página e entre novamente.";
+    case "already_has_access":
+      return "Você já tem acesso completo — atualize a página para ver seus kits.";
     default:
       return GENERIC_ERROR;
   }
@@ -118,7 +120,7 @@ export function ComprarAcessoButton({ className }: { className?: string }) {
       </button>
 
       {status === "error" && (
-        <p role="status" className="font-sans text-xs text-mosaico-red">
+        <p role="alert" className="font-sans text-xs text-mosaico-red">
           {messageForErrorCode(errorCode)}
         </p>
       )}

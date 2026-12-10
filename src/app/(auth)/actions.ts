@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { resolveSafeNextPath } from "@/lib/safe-next-path";
+import { resolveSiteUrl } from "@/lib/server/site-url";
 
 /**
  * Server Actions de autenticação — rodam no servidor, os cookies de
@@ -32,7 +33,17 @@ export async function cadastrarAction(
 
   const nextPath = resolveSafeNextPath(formData.get("next"));
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  // Achado da auditoria de 2026-12-08: nunca mais um fallback
+  // incondicional pra `localhost` — ver src/lib/server/site-url.ts.
+  // Sem um endereço público seguro, falha explicitamente aqui, antes
+  // de pedir ao Supabase um e-mail de confirmação com um link que
+  // nunca funcionaria pra quem recebesse.
+  const siteUrl = resolveSiteUrl();
+  if (!siteUrl) {
+    console.error("[cadastro] NEXT_PUBLIC_SITE_URL ausente ou inválida em produção");
+    return { error: "site_url_not_configured" };
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -148,7 +159,18 @@ export async function recuperarSenhaAction(
   // cadastro (`/auth/confirm`, já testado e já com a troca de código
   // implementada); `next` é o literal fixo `/atualizar-senha`, aceito só
   // ele nesse formato por `resolveSafeNextPath`.
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  //
+  // `resolveSiteUrl()` (achado da auditoria de 2026-12-08): nunca mais
+  // um fallback incondicional pra `localhost` — esse era exatamente o
+  // defeito relatado (link de recuperação abrindo `localhost:3000`).
+  // Sem endereço público seguro, falha explicitamente, nunca manda ao
+  // Supabase um `redirectTo` de desenvolvimento.
+  const siteUrl = resolveSiteUrl();
+  if (!siteUrl) {
+    console.error("[password_recovery] NEXT_PUBLIC_SITE_URL ausente ou inválida em produção");
+    return { error: "site_url_not_configured", sent: false };
+  }
+
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: `${siteUrl}/auth/confirm?next=${encodeURIComponent("/atualizar-senha")}`,
@@ -175,8 +197,17 @@ export async function atualizarSenhaAction(
   formData: FormData,
 ): Promise<AuthActionState> {
   const novaSenha = String(formData.get("senha") ?? "");
+  const confirmarSenha = String(formData.get("confirmarSenha") ?? "");
   if (!novaSenha || novaSenha.length < 6) {
     return { error: "A senha precisa ter pelo menos 6 caracteres." };
+  }
+  // Achado da auditoria de 2026-12-08: não havia nenhum campo de
+  // confirmação — um erro de digitação na nova senha deixava a pessoa
+  // sem saber a própria senha, sem nenhum aviso. Checado no servidor
+  // (nunca só no cliente) — igual a toda outra validação deste arquivo,
+  // nunca confia só na camada de UI.
+  if (novaSenha !== confirmarSenha) {
+    return { error: "password_mismatch" };
   }
 
   const supabase = await createClient();

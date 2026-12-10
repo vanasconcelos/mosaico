@@ -44,6 +44,12 @@ export function LoginForm() {
   // antes não aparecia nada aqui, a pessoa só via o formulário vazio
   // sem nenhuma pista de que precisava confirmar o e-mail primeiro.
   const cadastroEnviado = searchParams.get("cadastro") === "enviado";
+  // Achado da auditoria de 2026-12-08: `atualizarSenhaAction` já
+  // redirecionava pra `/login?senha=atualizada` depois de salvar a
+  // nova senha com sucesso, mas nada aqui lia esse parâmetro — a
+  // pessoa chegava a um formulário de login vazio, sem nenhuma
+  // confirmação de que a senha tinha sido alterada de verdade.
+  const senhaAtualizada = searchParams.get("senha") === "atualizada";
 
   return (
     <main className="flex flex-1 items-center bg-mosaico-bg py-20">
@@ -64,6 +70,16 @@ export function LoginForm() {
             >
               Conta criada. Enviamos um e-mail de confirmação — abra o link
               nele antes de entrar.
+            </p>
+          )}
+
+          {senhaAtualizada && !state.error && (
+            <p
+              role="status"
+              aria-live="polite"
+              className="mt-4 font-sans text-sm text-mosaico-ink-soft"
+            >
+              Senha atualizada. Entre com a nova senha abaixo.
             </p>
           )}
 

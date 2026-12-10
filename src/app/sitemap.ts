@@ -1,12 +1,21 @@
 import type { MetadataRoute } from "next";
 import { getKitsWithRealContent, getAllTemplates } from "@/lib/catalog";
+import { resolveSiteUrl } from "@/lib/server/site-url";
 
 // Fase 2 — integração do catálogo real: lê via src/lib/catalog.ts (banco
 // Supabase, com fallback automático e seguro para os dados estáticos
 // enquanto o banco remoto não estiver populado — ver comentário daquele
 // módulo). `sitemap()` async é suportado nativamente pelo Next.js.
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  // `resolveSiteUrl()` (achado da auditoria de 2026-12-08) — mesma
+  // ressalva de src/app/robots.ts: sem canal de erro pra um crawler,
+  // cai no mesmo localhost de antes só na ausência/invalidez em
+  // produção (nunca observado), mas agora logado, nunca silencioso.
+  const resolvedSiteUrl = resolveSiteUrl();
+  if (!resolvedSiteUrl) {
+    console.error("sitemap.ts: NEXT_PUBLIC_SITE_URL ausente ou inválida — sitemap apontaria para localhost");
+  }
+  const baseUrl = resolvedSiteUrl ?? "http://localhost:3000";
 
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: baseUrl, changeFrequency: "weekly", priority: 1 },

@@ -65,16 +65,17 @@ export default function TermosDeUsoPage() {
             <div className="mx-auto mt-8 max-w-xl rounded-[3px] border border-mosaico-border/30 bg-mosaico-surface/40 px-6 py-5 text-left">
               <p className="font-sans text-sm text-mosaico-ink-soft">
                 <strong className="text-mosaico-ink">
-                  Este documento ainda está em preparação.
+                  Estes são os Termos de Uso vigentes do Mosaico.
                 </strong>{" "}
                 As regras comerciais já aprovadas estão refletidas com
-                precisão, mas algumas informações — identificação legal
-                da empresa, canal oficial de contato, validação jurídica
-                das cláusulas de reembolso e responsabilidade, e a
-                conclusão da auditoria de licenciamento dos elementos do
-                Canva — ainda estão pendentes e sinalizadas abaixo. Esta
-                página não deve ser considerada uma versão final, pronta
-                para publicação definitiva.
+                precisão. Alguns pontos específicos — sinalizados ao
+                longo do texto como &ldquo;Pendente de
+                confirmação&rdquo; — ainda dependem de validação
+                jurídica formal (cláusulas de reembolso e
+                responsabilidade) ou de verificação técnica em andamento
+                (licenciamento individual dos elementos do Canva) e podem
+                ser ajustados conforme isso ocorrer; isso não compromete
+                a transparência nem a precisão do restante do documento.
               </p>
             </div>
           </div>
@@ -270,8 +271,8 @@ export default function TermosDeUsoPage() {
                 produto digital já foi acessado, baixado ou editado
                 dentro desse prazo ainda depende de validação jurídica —
                 não presumimos essa resposta aqui. Além do direito legal
-                acima, o Mosaico ainda não tem uma política comercial
-                adicional de reembolso definida.
+                acima, o Mosaico optou por não oferecer, por enquanto,
+                nenhuma condição comercial adicional de reembolso.
               </Pendente>
             </Secao>
 
@@ -296,10 +297,16 @@ export default function TermosDeUsoPage() {
                 forem resolvidas. A versão mais recente estará sempre
                 disponível nesta mesma página.
               </p>
-              <Pendente>
-                Canal oficial de contato para dúvidas sobre estes Termos
-                — ainda não definido.
-              </Pendente>
+              <p>
+                Canal oficial de contato para dúvidas sobre estes Termos:{" "}
+                <a
+                  href="mailto:falecomosaico@gmail.com"
+                  className="text-mosaico-accent-deep underline"
+                >
+                  falecomosaico@gmail.com
+                </a>
+                .
+              </p>
             </Secao>
           </div>
         </Container>
