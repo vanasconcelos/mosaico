@@ -6,20 +6,6 @@ import {
   resolveMercadoPagoEnvironment,
 } from "@/lib/server/mercadopago";
 import { createAdminClient } from "@/lib/server/supabase-admin";
-import {
-  sendPurchaseConfirmationEmailIfNeeded,
-  type PurchaseConfirmationEmailAdmin,
-} from "@/lib/server/purchase-confirmation-email";
-
-/**
- * Timeout individual para as duas chamadas feitas por
- * `blockSandboxPurchaseConfirmationEmail` — mesmo valor e mesmo motivo
- * já usados para as chamadas equivalentes em
- * src/lib/server/purchase-confirmation-email.ts (EXTERNAL_CALL_TIMEOUT_MS):
- * nenhuma chamada externa sem `AbortSignal`, nunca uma espera
- * indefinida presa dentro do webhook.
- */
-const SANDBOX_EMAIL_BLOCK_TIMEOUT_MS = 5000;
 
 /**
  * Status do Mercado Pago -> status aceito pela coluna `purchases.status`
@@ -86,15 +72,7 @@ export async function POST(request: Request) {
   // (ver `resolveMercadoPagoEnvironment`, src/lib/server/mercadopago.ts):
   // falha aqui, antes de consultar a API do Mercado Pago. Nunca tenta
   // inferir o ambiente pelo formato do token.
-  //
-  // Valor capturado (nunca recalculado mais abaixo) porque também é
-  // usado, depois, para decidir se um pagamento 'paid' pode acionar o
-  // e-mail de confirmação de verdade — ver bloco perto do fim desta
-  // função. Daqui em diante, `mercadoPagoEnvironment` é garantidamente
-  // "test" ou "production" (nunca null, pelo próprio tipo
-  // `MercadoPagoEnvironment`), por causa do `return` acima.
-  const mercadoPagoEnvironment = resolveMercadoPagoEnvironment();
-  if (!mercadoPagoEnvironment) {
+  if (!resolveMercadoPagoEnvironment()) {
     return NextResponse.json(
       { error: "mercadopago_environment_not_configured" },
       { status: 501 },
@@ -231,119 +209,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "purchase_write_failed" }, { status: 500 });
   }
 
-  // E-mail de confirmação — só depois que apply_purchase_event já
-  // confirmou e persistiu o evento, e só para 'paid' (nunca para
-  // pending/refused/refunded/disputed: esses não representam uma
-  // compra aprovada para confirmar). O pagamento e o acesso já estão
-  // confirmados nas linhas acima, antes de chegar aqui — por isso o
-  // try/catch abaixo, mesmo que `sendPurchaseConfirmationEmailIfNeeded`
-  // já tenha seu próprio try/catch interno e nunca devesse rejeitar:
-  // defesa em profundidade, mesmo padrão já usado acima para
-  // `admin.rpc("apply_purchase_event", ...)` (Etapa 8, Parte B) — uma
-  // rejeição inesperada aqui nunca pode derrubar a resposta deste
-  // webhook nem reverter o que já foi confirmado.
-  //
-  // Proteção contra e-mail de compra sandbox (achado da revisão de
-  // 2026-12-10, parecer complementar à migration 0010): nem
-  // `purchases` nem `apply_purchase_event` guardam em que ambiente um
-  // pagamento foi processado — sem esta checagem, uma compra feita em
-  // modo de teste (`MERCADOPAGO_ENV=test`) seria tratada exatamente
-  // como uma compra real pelo mecanismo de e-mail, assim que Resend e
-  // Cron fossem configurados. Fora de "production", a compra NUNCA
-  // aciona `sendPurchaseConfirmationEmailIfNeeded` — em vez disso, é
-  // reivindicada e marcada como falha PERMANENTE pelo mesmo mecanismo
-  // que a migration 0010 já usa para um erro do Resend que nenhum
-  // retry resolveria, o que a torna inelegível para sempre em
-  // `claim_purchase_confirmation_email` e em
-  // `list_stale_purchase_confirmation_emails` (ambas exigem
-  // `confirmation_email_attempts < 5`). Nunca existe um caminho de
-  // fallback para o envio normal aqui: se a reivindicação ou a
-  // marcação falharem, `blockSandboxPurchaseConfirmationEmail` só loga
-  // e retorna — nunca cai para `sendPurchaseConfirmationEmailIfNeeded`.
-  if (status === "paid") {
-    if (mercadoPagoEnvironment === "production") {
-      try {
-        await sendPurchaseConfirmationEmailIfNeeded({
-          admin,
-          userId,
-          provider: "mercadopago",
-          providerEventId: dataId,
-          payerFirstName: result.payer?.first_name,
-          amountCents: result.transaction_amount ? Math.round(result.transaction_amount * 100) : null,
-        });
-      } catch (err) {
-        console.error("webhook mercadopago: e-mail de confirmação rejeitou inesperadamente", {
-          errorClass: err instanceof Error ? err.constructor.name : typeof err,
-        });
-      }
-    } else {
-      await blockSandboxPurchaseConfirmationEmail(admin, dataId);
-    }
-  }
-
   return NextResponse.json({ received: true, status });
-}
-
-/**
- * Impede permanentemente que uma compra processada em ambiente de
- * teste seja elegível para o e-mail de confirmação — nunca chama
- * `sendPurchaseConfirmationEmailIfNeeded` como alternativa, em nenhuma
- * circunstância (reivindicação falhar, marcação falhar, ou exceção
- * inesperada): esta função só reivindica e marca como falha
- * permanente, ou desiste silenciosamente (sempre logado), nunca envia
- * e-mail nenhum.
- *
- * Ordem exigida pelas próprias funções da migration 0010 (nunca
- * invertida): `mark_purchase_confirmation_email_failed` só transiciona
- * a partir de `confirmation_email_status = 'sending'` — por isso
- * reivindicar primeiro (`claim_purchase_confirmation_email`, que grava
- * 'sending') é obrigatório antes de marcar como falha.
- */
-async function blockSandboxPurchaseConfirmationEmail(
-  admin: PurchaseConfirmationEmailAdmin,
-  providerEventId: string,
-): Promise<void> {
-  try {
-    const claim = await admin
-      .rpc("claim_purchase_confirmation_email", {
-        p_provider: "mercadopago",
-        p_provider_event_id: providerEventId,
-      })
-      .abortSignal(AbortSignal.timeout(SANDBOX_EMAIL_BLOCK_TIMEOUT_MS));
-    if (claim.error) {
-      console.error(
-        "webhook mercadopago: falha ao reivindicar compra sandbox para bloqueio de e-mail",
-        claim.error.code,
-      );
-      return;
-    }
-    if (!claim.data) {
-      // Já 'sent', já esgotada (attempts >= 5), status != 'paid', ou
-      // nenhuma linha para este (provider, provider_event_id) — nada
-      // para bloquear, nada a fazer. Nunca um erro.
-      return;
-    }
-
-    const marked = await admin
-      .rpc("mark_purchase_confirmation_email_failed", {
-        p_provider: "mercadopago",
-        p_provider_event_id: providerEventId,
-        p_permanent: true,
-      })
-      .abortSignal(AbortSignal.timeout(SANDBOX_EMAIL_BLOCK_TIMEOUT_MS));
-    if (marked.error) {
-      console.error(
-        "webhook mercadopago: falha ao marcar compra sandbox como inelegível para e-mail",
-        marked.error.code,
-      );
-    }
-  } catch (err) {
-    // Defesa em profundidade — nenhum caminho acima deveria lançar sem
-    // já ter sido capturado, mas esta função não pode, em nenhuma
-    // circunstância, propagar uma exceção para quem chamou nem abrir
-    // caminho para um fallback de envio normal.
-    console.error("webhook mercadopago: proteção contra e-mail de compra sandbox rejeitou inesperadamente", {
-      errorClass: err instanceof Error ? err.constructor.name : typeof err,
-    });
-  }
 }
