@@ -8,6 +8,24 @@ import {
 import { createAdminClient } from "@/lib/server/supabase-admin";
 
 /**
+ * Tipo do client admin — derivado só de `createAdminClient` (módulo já
+ * versionado e já importado por esta rota), nunca do módulo de e-mail
+ * (`src/lib/server/purchase-confirmation-email.ts`), que hoje só existe
+ * localmente, fora do repositório. A proteção sandbox abaixo precisa de
+ * um tipo para o client administrativo, mas nunca precisa do módulo de
+ * e-mail em si — só chama as duas RPCs da migration 0010 por nome, em
+ * tempo de execução, nunca por import.
+ */
+type WebhookAdminClient = NonNullable<ReturnType<typeof createAdminClient>>;
+
+/**
+ * Timeout individual para as duas chamadas feitas por
+ * `blockSandboxPurchaseConfirmationEmail` — nenhuma chamada externa sem
+ * `AbortSignal`, nunca uma espera indefinida presa dentro do webhook.
+ */
+const SANDBOX_EMAIL_BLOCK_TIMEOUT_MS = 5000;
+
+/**
  * Status do Mercado Pago -> status aceito pela coluna `purchases.status`
  * (`check (status in ('pending','paid','refused','refunded','disputed'))`,
  * migration 0001). Nunca grava um valor fora dessa lista.
@@ -72,7 +90,15 @@ export async function POST(request: Request) {
   // (ver `resolveMercadoPagoEnvironment`, src/lib/server/mercadopago.ts):
   // falha aqui, antes de consultar a API do Mercado Pago. Nunca tenta
   // inferir o ambiente pelo formato do token.
-  if (!resolveMercadoPagoEnvironment()) {
+  //
+  // Valor capturado (nunca recalculado mais abaixo) porque também é
+  // usado depois para decidir se uma compra 'paid' precisa da proteção
+  // sandbox (ver bloco perto do fim desta função). Daqui em diante,
+  // `mercadoPagoEnvironment` é garantidamente "test" ou "production"
+  // (nunca null, pelo próprio tipo `MercadoPagoEnvironment`), por causa
+  // do `return` acima.
+  const mercadoPagoEnvironment = resolveMercadoPagoEnvironment();
+  if (!mercadoPagoEnvironment) {
     return NextResponse.json(
       { error: "mercadopago_environment_not_configured" },
       { status: 501 },
@@ -209,5 +235,90 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "purchase_write_failed" }, { status: 500 });
   }
 
+  // Proteção contra e-mail de compra sandbox (migration 0010, já
+  // aplicada no Supabase real): nem `purchases` nem `apply_purchase_event`
+  // guardam em que ambiente um pagamento foi processado. Sem isto, uma
+  // compra feita em modo de teste (`MERCADOPAGO_ENV=test`) ficaria
+  // elegível para o e-mail de confirmação no dia em que essa
+  // integração for reativada (fora do escopo desta rota hoje — ver
+  // nota no topo do arquivo). Fora de "production", a compra é
+  // reivindicada e marcada como falha PERMANENTE pelo mesmo mecanismo
+  // que a migration 0010 usa para um erro que nenhum retry resolveria
+  // — tornando-a inelegível para sempre em `claim_purchase_confirmation_email`
+  // e em `list_stale_purchase_confirmation_emails` (ambas exigem
+  // `confirmation_email_attempts < 5`). Chamada só por RPC (nome +
+  // parâmetros), nunca por import de nenhum módulo de e-mail — esta
+  // rota não depende, em tempo de build, de nada relacionado a Resend.
+  if (status === "paid" && mercadoPagoEnvironment !== "production") {
+    await blockSandboxPurchaseConfirmationEmail(admin, dataId);
+  }
+
   return NextResponse.json({ received: true, status });
+}
+
+/**
+ * Impede permanentemente que uma compra processada em ambiente de
+ * teste seja elegível para um futuro e-mail de confirmação — chama só
+ * as duas RPCs da migration 0010 por nome (`admin.rpc(...)`), nunca
+ * importa nada do módulo de e-mail (`src/lib/server/purchase-confirmation-email.ts`,
+ * hoje só local, fora do repositório) — por isso esta rota compila e
+ * builda num clone limpo do Git sem precisar dele.
+ *
+ * Nunca lança, e nenhuma falha aqui (reivindicação, marcação, ou uma
+ * exceção inesperada) tem qualquer caminho de volta para um envio de
+ * e-mail — esta rota, hoje, não tem nenhum código de envio de e-mail
+ * para "cair" nele.
+ *
+ * Ordem exigida pelas próprias funções da migration 0010 (nunca
+ * invertida): `mark_purchase_confirmation_email_failed` só transiciona
+ * a partir de `confirmation_email_status = 'sending'` — por isso
+ * reivindicar primeiro (`claim_purchase_confirmation_email`, que grava
+ * 'sending') é obrigatório antes de marcar como falha.
+ */
+async function blockSandboxPurchaseConfirmationEmail(
+  admin: WebhookAdminClient,
+  providerEventId: string,
+): Promise<void> {
+  try {
+    const claim = await admin
+      .rpc("claim_purchase_confirmation_email", {
+        p_provider: "mercadopago",
+        p_provider_event_id: providerEventId,
+      })
+      .abortSignal(AbortSignal.timeout(SANDBOX_EMAIL_BLOCK_TIMEOUT_MS));
+    if (claim.error) {
+      console.error(
+        "webhook mercadopago: falha ao reivindicar compra sandbox para bloqueio de e-mail",
+        claim.error.code,
+      );
+      return;
+    }
+    if (!claim.data) {
+      // Já 'sent', já esgotada (attempts >= 5), status != 'paid', ou
+      // nenhuma linha para este (provider, provider_event_id) — nada
+      // para bloquear, nada a fazer. Nunca um erro.
+      return;
+    }
+
+    const marked = await admin
+      .rpc("mark_purchase_confirmation_email_failed", {
+        p_provider: "mercadopago",
+        p_provider_event_id: providerEventId,
+        p_permanent: true,
+      })
+      .abortSignal(AbortSignal.timeout(SANDBOX_EMAIL_BLOCK_TIMEOUT_MS));
+    if (marked.error) {
+      console.error(
+        "webhook mercadopago: falha ao marcar compra sandbox como inelegível para e-mail",
+        marked.error.code,
+      );
+    }
+  } catch (err) {
+    // Defesa em profundidade — nenhum caminho acima deveria lançar sem
+    // já ter sido capturado, mas esta função não pode, em nenhuma
+    // circunstância, propagar uma exceção para quem chamou.
+    console.error("webhook mercadopago: proteção contra e-mail de compra sandbox rejeitou inesperadamente", {
+      errorClass: err instanceof Error ? err.constructor.name : typeof err,
+    });
+  }
 }

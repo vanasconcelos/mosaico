@@ -36,17 +36,37 @@ const require = createRequire(import.meta.url);
 const ROUTE_ENTRY = "src/app/api/webhooks/mercadopago/route.ts";
 const SYNTHETIC_SECRET = "synthetic-webhook-secret-unit-test-only";
 
-const ORIGINAL_ENV = { ...process.env };
-function setSyntheticEnv() {
+// `environment` (proteção contra e-mail de compra sandbox, 2026-12-10):
+// a maioria dos testes deste arquivo testa o fluxo normal da rota —
+// por isso o padrão é "production". Os testes que precisam
+// especificamente do caminho de bloqueio sandbox passam `"test"`.
+//
+// `restoreEnv` apaga explicitamente só as variáveis que esta rota lê,
+// nunca restaura "o que havia antes" — necessário pra simular de
+// verdade "sem nenhuma variável configurada" em qualquer ambiente
+// (local ou build da Vercel, onde essas variáveis podem já existir
+// como segredos reais de Preview).
+function setSyntheticEnv(environment = "production") {
   process.env.MERCADOPAGO_ACCESS_TOKEN = "TEST-synthetic-unit-test-token";
-  process.env.MERCADOPAGO_ENV = "test";
+  process.env.MERCADOPAGO_ENV = environment;
   process.env.MERCADOPAGO_WEBHOOK_SECRET = SYNTHETIC_SECRET;
   delete process.env.VERCEL_ENV;
-  delete process.env.NODE_ENV;
+  // Fora da Vercel (sem VERCEL_ENV), `resolveMercadoPagoEnvironment`
+  // cai para NODE_ENV — precisa valer "production" junto com
+  // MERCADOPAGO_ENV="production" pra resolver como produção de
+  // verdade (ver src/lib/server/mercadopago.ts).
+  if (environment === "production") {
+    process.env.NODE_ENV = "production";
+  } else {
+    delete process.env.NODE_ENV;
+  }
 }
 function restoreEnv() {
-  for (const k of Object.keys(process.env)) delete process.env[k];
-  Object.assign(process.env, ORIGINAL_ENV);
+  delete process.env.MERCADOPAGO_ACCESS_TOKEN;
+  delete process.env.MERCADOPAGO_ENV;
+  delete process.env.MERCADOPAGO_WEBHOOK_SECRET;
+  delete process.env.VERCEL_ENV;
+  delete process.env.NODE_ENV;
 }
 test.after(() => restoreEnv());
 
@@ -67,6 +87,18 @@ function makeRequest({ dataId = "synthetic-payment-1", requestId = "req-1", ts, 
   return new Request(url, { method: "POST", headers });
 }
 
+// `.abortSignal(...)` (proteção contra e-mail de compra sandbox): o
+// client real do supabase-js devolve um builder encadeável
+// (`.abortSignal()` retorna o próprio builder) antes de `rpc(...)` ser
+// de fato aguardado — `blockSandboxPurchaseConfirmationEmail`
+// (route.ts) encadeia isso. Anexar `.abortSignal` à própria Promise
+// (retornando ela mesma) é suficiente aqui: nenhum teste precisa que o
+// abort dispare de verdade.
+function withAbortSignal(promise) {
+  promise.abortSignal = () => promise;
+  return promise;
+}
+
 function loadRouteWith({
   paymentResultsByDataId,
   paymentResult,
@@ -74,6 +106,11 @@ function loadRouteWith({
   adminAvailable = true,
   rpcError = null,
   rpcRejectsWith = null,
+  // Controle por nome de função, para testar a proteção contra e-mail
+  // de compra sandbox sem afetar o mock genérico já usado por
+  // apply_purchase_event.
+  rpcResultsByFn = {},
+  rpcRejectsByFn = {},
 }) {
   clearModuleCache();
 
@@ -92,6 +129,8 @@ function loadRouteWith({
         },
         rpc(fn, params) {
           rpcCalls.push({ fn, params });
+          if (rpcRejectsByFn[fn]) return withAbortSignal(Promise.reject(rpcRejectsByFn[fn]));
+          if (fn in rpcResultsByFn) return withAbortSignal(Promise.resolve(rpcResultsByFn[fn]));
           // Etapa 8 (Parte B): no supabase-js real, isto só rejeitaria
           // se a chamada encadeasse `.throwOnError()` — o que a rota
           // nunca faz (confirmado por leitura do código-fonte instalado
@@ -99,8 +138,8 @@ function loadRouteWith({
           // ver migration 0004 / route.ts). `rpcRejectsWith` simula esse
           // caminho de qualquer forma, como defesa em profundidade: o
           // código precisa sobreviver a ele mesmo não devendo ocorrer.
-          if (rpcRejectsWith) return Promise.reject(rpcRejectsWith);
-          return Promise.resolve({ data: true, error: rpcError });
+          if (rpcRejectsWith) return withAbortSignal(Promise.reject(rpcRejectsWith));
+          return withAbortSignal(Promise.resolve({ data: true, error: rpcError }));
         },
       };
     },
@@ -428,3 +467,185 @@ test(
     restoreSdk();
   },
 );
+
+// Proteção contra e-mail de compra sandbox — a partir daqui. Esta rota
+// não importa nada do módulo de e-mail (ver nota no topo de route.ts);
+// a proteção chama só as duas RPCs da migration 0010 por nome.
+
+test("compra sandbox paga (MERCADOPAGO_ENV=test) -> reivindica e marca como falha PERMANENTE, nesta ordem", async () => {
+  setSyntheticEnv("test");
+  const dataId = "payment-sandbox-1";
+  const { mod, rpcCalls, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-sandbox-1", date_last_updated: "2026-01-10T00:00:00.000Z" },
+  });
+  const { status, body } = await callRoute(mod, { dataId });
+  assert.equal(status, 200, "o pagamento continua sendo confirmado e o acesso liberado normalmente");
+  assert.equal(body.status, "paid");
+
+  // apply_purchase_event + claim + mark_failed, nesta ordem exata —
+  // nunca invertida (mark_..._failed exige confirmation_email_status
+  // ='sending', que só claim_... produz).
+  assert.equal(rpcCalls.length, 3);
+  assert.equal(rpcCalls[0].fn, "apply_purchase_event");
+  assert.equal(rpcCalls[1].fn, "claim_purchase_confirmation_email");
+  assert.equal(rpcCalls[1].params.p_provider, "mercadopago");
+  assert.equal(rpcCalls[1].params.p_provider_event_id, dataId);
+  assert.equal(rpcCalls[2].fn, "mark_purchase_confirmation_email_failed");
+  assert.equal(rpcCalls[2].params.p_provider, "mercadopago");
+  assert.equal(rpcCalls[2].params.p_provider_event_id, dataId);
+  assert.equal(
+    rpcCalls[2].params.p_permanent,
+    true,
+    "precisa saltar direto pro teto de tentativas, nunca deixar a compra sandbox elegível para o backoff normal",
+  );
+  restoreSdk();
+});
+
+test("compra REAL paga (MERCADOPAGO_ENV=production) -> preserva o fluxo original: só apply_purchase_event, nunca aciona claim/mark_failed de bloqueio", async () => {
+  setSyntheticEnv("production");
+  const dataId = "payment-real-1";
+  const { mod, rpcCalls, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-real-1", date_last_updated: "2026-01-10T00:00:00.000Z" },
+  });
+  const { status, body } = await callRoute(mod, { dataId });
+  assert.equal(status, 200);
+  assert.equal(body.status, "paid");
+  assert.equal(rpcCalls.length, 1, "compra real: só apply_purchase_event, nunca o bloqueio sandbox");
+  assert.equal(rpcCalls[0].fn, "apply_purchase_event");
+  restoreSdk();
+});
+
+test("compra recusada em ambiente de teste -> nunca aciona o bloqueio sandbox (só 'paid' entra nesse bloco)", async () => {
+  setSyntheticEnv("test");
+  const { mod, rpcCalls, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "rejected", external_reference: "user-sandbox-recusado", date_last_updated: "2026-01-10T00:00:00.000Z" },
+  });
+  await callRoute(mod, { dataId: "payment-sandbox-recusado-1" });
+  assert.equal(rpcCalls.length, 1, "só apply_purchase_event — status != 'paid' nunca aciona a proteção sandbox");
+  assert.equal(rpcCalls[0].fn, "apply_purchase_event");
+  restoreSdk();
+});
+
+test("webhook sandbox duplicado (mesmo provider_event_id, duas entregas) -> cada entrega tenta reivindicar/marcar de forma independente", async () => {
+  setSyntheticEnv("test");
+  const dataId = "payment-sandbox-repeat-1";
+  const { mod, rpcCalls, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-sandbox-repeat", date_last_updated: "2026-01-10T00:00:00.000Z" },
+  });
+  await callRoute(mod, { dataId });
+  await callRoute(mod, { dataId });
+  const claimCalls = rpcCalls.filter((c) => c.fn === "claim_purchase_confirmation_email");
+  assert.equal(claimCalls.length, 2, "cada entrega tenta reivindicar de forma independente — a deduplicação real é da função SQL (teto de tentativas), já validada em Postgres descartável");
+  restoreSdk();
+});
+
+test("falha ao reivindicar a compra sandbox (claim rejeita) -> nunca lança, nunca chama mark_failed", async () => {
+  setSyntheticEnv("test");
+  const dataId = "payment-sandbox-claim-fail-1";
+  const { mod, rpcCalls, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-sandbox-claim-fail", date_last_updated: "2026-01-10T00:00:00.000Z" },
+    rpcRejectsByFn: { claim_purchase_confirmation_email: new Error("falha sintética: conexão perdida no claim") },
+  });
+  const { status } = await callRoute(mod, { dataId });
+  assert.equal(status, 200, "o pagamento e o acesso já confirmados não podem ser afetados por esta falha");
+  assert.equal(
+    rpcCalls.some((c) => c.fn === "mark_purchase_confirmation_email_failed"),
+    false,
+    "sem claim bem-sucedido, mark_..._failed nunca deveria ser chamada (violaria a ordem exigida pela própria função SQL)",
+  );
+  restoreSdk();
+});
+
+test("claim funciona, mas marcar como falha permanente rejeita -> nunca lança, resposta normal", async () => {
+  setSyntheticEnv("test");
+  const dataId = "payment-sandbox-mark-fail-1";
+  const { mod, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-sandbox-mark-fail", date_last_updated: "2026-01-10T00:00:00.000Z" },
+    rpcResultsByFn: { claim_purchase_confirmation_email: { data: "fake-purchase-id", error: null } },
+    rpcRejectsByFn: { mark_purchase_confirmation_email_failed: new Error("falha sintética: conexão perdida ao marcar") },
+  });
+  const { status } = await callRoute(mod, { dataId });
+  assert.equal(status, 200);
+  restoreSdk();
+});
+
+test("claim resolve com { data: null, error } (ex.: migration 0010 não aplicada) -> nunca chama mark_failed", async () => {
+  setSyntheticEnv("test");
+  const dataId = "payment-sandbox-claim-resolved-error-1";
+  const { mod, rpcCalls, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-sandbox-claim-resolved-error", date_last_updated: "2026-01-10T00:00:00.000Z" },
+    rpcResultsByFn: {
+      claim_purchase_confirmation_email: { data: null, error: { code: "42883", message: "function claim_purchase_confirmation_email(text, text) does not exist" } },
+    },
+  });
+  const { status } = await callRoute(mod, { dataId });
+  assert.equal(status, 200);
+  assert.equal(
+    rpcCalls.some((c) => c.fn === "mark_purchase_confirmation_email_failed"),
+    false,
+  );
+  restoreSdk();
+});
+
+test("mark_purchase_confirmation_email_failed resolve com { data: null, error } (claim funcionou antes) -> nunca lança", async () => {
+  setSyntheticEnv("test");
+  const dataId = "payment-sandbox-mark-resolved-error-1";
+  const { mod, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-sandbox-mark-resolved-error", date_last_updated: "2026-01-10T00:00:00.000Z" },
+    rpcResultsByFn: {
+      claim_purchase_confirmation_email: { data: "fake-purchase-id", error: null },
+      mark_purchase_confirmation_email_failed: { data: null, error: { code: "40001", message: "serialization failure" } },
+    },
+  });
+  const { status } = await callRoute(mod, { dataId });
+  assert.equal(status, 200);
+  restoreSdk();
+});
+
+test("claim não reivindica nada (já 'sent'/esgotada/inexistente) -> nunca chama mark_failed", async () => {
+  setSyntheticEnv("test");
+  const dataId = "payment-sandbox-not-claimed-1";
+  const { mod, rpcCalls, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-sandbox-not-claimed", date_last_updated: "2026-01-10T00:00:00.000Z" },
+    rpcResultsByFn: { claim_purchase_confirmation_email: { data: null, error: null } },
+  });
+  await callRoute(mod, { dataId });
+  assert.equal(
+    rpcCalls.some((c) => c.fn === "mark_purchase_confirmation_email_failed"),
+    false,
+    "nada para marcar quando a reivindicação não encontrou uma linha elegível",
+  );
+  restoreSdk();
+});
+
+test("ambiente do Mercado Pago não reconhecido/inválido (MERCADOPAGO_ENV ausente) -> 501, nunca chama nenhuma RPC", async () => {
+  process.env.MERCADOPAGO_ACCESS_TOKEN = "TEST-synthetic-unit-test-token";
+  process.env.MERCADOPAGO_WEBHOOK_SECRET = SYNTHETIC_SECRET;
+  delete process.env.MERCADOPAGO_ENV;
+  delete process.env.VERCEL_ENV;
+  delete process.env.NODE_ENV;
+  const { mod, rpcCalls, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-env-invalido", date_last_updated: "2026-01-10T00:00:00.000Z" },
+  });
+  const { status, body } = await callRoute(mod, { dataId: "payment-env-invalido-1" });
+  assert.equal(status, 501);
+  assert.equal(body.error, "mercadopago_environment_not_configured");
+  assert.equal(rpcCalls.length, 0);
+  restoreSdk();
+});
+
+test("ambiente do Mercado Pago cruzado (MERCADOPAGO_ENV='production' mas NODE_ENV não é 'production') -> 501, nunca presume produção", async () => {
+  process.env.MERCADOPAGO_ACCESS_TOKEN = "TEST-synthetic-unit-test-token";
+  process.env.MERCADOPAGO_WEBHOOK_SECRET = SYNTHETIC_SECRET;
+  process.env.MERCADOPAGO_ENV = "production";
+  delete process.env.VERCEL_ENV;
+  delete process.env.NODE_ENV;
+  const { mod, rpcCalls, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-env-cruzado", date_last_updated: "2026-01-10T00:00:00.000Z" },
+  });
+  const { status, body } = await callRoute(mod, { dataId: "payment-env-cruzado-1" });
+  assert.equal(status, 501);
+  assert.equal(body.error, "mercadopago_environment_not_configured");
+  assert.equal(rpcCalls.length, 0);
+  restoreSdk();
+});
