@@ -107,9 +107,12 @@ const EXTERNAL_CALL_TIMEOUT_MS = 5000;
  * variável de ambiente, possa corrigir. Lista fechada (nunca "o
  * contrário de uma lista de transitórios") de propósito: um código
  * novo, ainda não visto, cai no lado TRANSITÓRIO por padrão — mais
- * seguro tentar de novo (e desistir depois de 5 tentativas/~4h, nunca
- * "para sempre") do que desistir precocemente de um código que, na
- * verdade, era recuperável.
+ * seguro tentar de novo (e desistir depois de 5 tentativas, nunca "para
+ * sempre") do que desistir precocemente de um código que, na verdade,
+ * era recuperável. Janela até desistir depende da frequência do cron
+ * (vercel.json) — hoje diária (limite do plano Hobby da Vercel: cron
+ * só pode rodar no máximo 1x/dia), então até ~5 dias, não mais as ~4h
+ * de quando o cron rodava a cada 15 minutos.
  */
 const PERMANENT_RESEND_ERROR_NAMES = new Set([
   "validation_error",
@@ -217,10 +220,12 @@ export async function sendPurchaseConfirmationEmailIfNeeded(
       // TRANSITÓRIO de propósito, mesmo sendo um problema de
       // configuração: até a Ana configurar RESEND_API_KEY/EMAIL_FROM,
       // o teto de 5 tentativas (migration 0010) já limita o custo
-      // disso a ~4h de backoff antes de desistir — aceitável, e muito
-      // melhor que travar pra sempre (permanente) uma compra só porque
-      // ela aconteceu antes da configuração existir, o que impediria
-      // qualquer recuperação automática depois que a Ana configurar.
+      // disso a uns poucos dias de backoff antes de desistir (cron
+      // diário, limite do plano Hobby da Vercel — ver vercel.json) —
+      // aceitável, e muito melhor que travar pra sempre (permanente)
+      // uma compra só porque ela aconteceu antes da configuração
+      // existir, o que impediria qualquer recuperação automática
+      // depois que a Ana configurar.
       await marcarComoFalho(admin, provider, providerEventId, false, timeoutMs);
       return { outcome: "failed", reason: "resend_not_configured" };
     }
