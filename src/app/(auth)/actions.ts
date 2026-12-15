@@ -153,12 +153,17 @@ export async function recuperarSenhaAction(
     return { error: "Informe o e-mail da sua conta.", sent: false };
   }
 
-  // Antes apontava direto pra `/atualizar-senha`, sem nenhuma troca do
-  // código PKCE por sessão no meio do caminho — a página carregava o
-  // formulário sem sessão nenhuma. Reaproveita o mesmo callback do
-  // cadastro (`/auth/confirm`, já testado e já com a troca de código
-  // implementada); `next` é o literal fixo `/atualizar-senha`, aceito só
-  // ele nesse formato por `resolveSafeNextPath`.
+  // Callback DEDICADO de recuperação (achado da investigação de
+  // 2026-12-15): usava antes o callback compartilhado de cadastro
+  // (`/auth/confirm?next=/atualizar-senha`), cujo destino depende de
+  // `next` sobreviver ao redirecionamento hospedado do Supabase — não
+  // foi possível confirmar, só pela leitura, se é o template de e-mail
+  // ou o próprio Supabase que descarta esse parâmetro, mas a troca de
+  // código em si sempre funcionou (confirmado em `auth.flow_state`,
+  // real). `/auth/confirm-recovery` (src/app/auth/confirm-recovery/route.ts)
+  // tem destino fixo (`/atualizar-senha`), nunca lido de `next` nem de
+  // nenhum outro parâmetro — elimina a causa provável sem depender de
+  // resolver essa ambiguidade.
   //
   // `resolveSiteUrl()` (achado da auditoria de 2026-12-08): nunca mais
   // um fallback incondicional pra `localhost` — esse era exatamente o
@@ -173,7 +178,7 @@ export async function recuperarSenhaAction(
 
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${siteUrl}/auth/confirm?next=${encodeURIComponent("/atualizar-senha")}`,
+    redirectTo: `${siteUrl}/auth/confirm-recovery`,
   });
   if (error) {
     // Diagnóstico temporário — só código/nome/status técnicos do erro do

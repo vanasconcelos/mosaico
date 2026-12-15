@@ -280,7 +280,7 @@ test("recuperação: solicitação válida -> { error: null, sent: true }", asyn
   });
   const result = await mod.recuperarSenhaAction({ error: null, sent: false }, formData({ email: "existe@example.com" }));
   assert.deepEqual(result, { error: null, sent: true });
-  assert.match(calls.resetPasswordForEmail[0].opts.redirectTo, /\/auth\/confirm\?next=%2Fatualizar-senha$/);
+  assert.match(calls.resetPasswordForEmail[0].opts.redirectTo, /\/auth\/confirm-recovery$/);
 });
 
 test("recuperação: resposta é idêntica para e-mail existente e inexistente (sem oráculo de enumeração)", async () => {
@@ -350,7 +350,7 @@ test("recuperação: NEXT_PUBLIC_SITE_URL presente e válida em produção -> fu
     assert.deepEqual(result, { error: null, sent: true });
     assert.equal(
       calls.resetPasswordForEmail[0].opts.redirectTo,
-      "https://moosaico.com.br/auth/confirm?next=%2Fatualizar-senha",
+      "https://moosaico.com.br/auth/confirm-recovery",
     );
   } finally {
     process.env.NODE_ENV = originalEnv;
