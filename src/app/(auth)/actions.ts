@@ -15,6 +15,15 @@ import { resolveSiteUrl } from "@/lib/server/site-url";
 
 export type AuthActionState = { error: string | null };
 export type RecuperarSenhaState = { error: string | null; sent: boolean };
+/**
+ * `email` existe só pra `LoginForm` repopular o campo depois de um erro
+ * (achado da auditoria de 2026-12-15: um login errado limpava os dois
+ * campos, obrigando a pessoa a redigitar o e-mail também) — nunca a
+ * senha, que nunca volta neste nem em nenhum outro estado. Sempre o
+ * valor cru enviado no formulário, nunca validado/normalizado aqui (só
+ * eco do que a pessoa já digitou, não uma nova fonte de verdade).
+ */
+export type LoginActionState = { error: string | null; email?: string };
 
 function readEmailSenha(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim();
@@ -113,12 +122,12 @@ export async function cadastrarAction(
 }
 
 export async function loginAction(
-  _prev: AuthActionState,
+  _prev: LoginActionState,
   formData: FormData,
-): Promise<AuthActionState> {
+): Promise<LoginActionState> {
   const { email, senha } = readEmailSenha(formData);
   if (!email || !senha) {
-    return { error: "Preencha e-mail e senha." };
+    return { error: "Preencha e-mail e senha.", email };
   }
 
   const nextPath = resolveSafeNextPath(formData.get("next"));
@@ -138,7 +147,7 @@ export async function loginAction(
       name: error.name,
       status: error.status,
     });
-    return { error: error.code ?? error.name };
+    return { error: error.code ?? error.name, email };
   }
 
   redirect(nextPath);

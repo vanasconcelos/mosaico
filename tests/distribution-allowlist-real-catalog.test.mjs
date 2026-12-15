@@ -1,11 +1,14 @@
-// Pedido explícito de 2026-12-06: "nenhum dos 323 templates pode ter
-// seu link obtido enquanto a allowlist estiver vazia" — não é só uma
-// propriedade do algoritmo isolado (já coberta em
-// tests/distribution-allowlist-evidence.test.mjs), é uma garantia
-// contra o CATÁLOGO REAL: todo slug que hoje existe de verdade
-// (src/lib/templates.ts, espelho do Supabase) precisa ser negado por
-// `isDistributionAllowed` — a função REAL, nunca um fake, nunca uma
-// amostra.
+// Pedido explícito de 2026-12-06 (histórico, enquanto a allowlist era
+// vazia): "nenhum dos 323 templates pode ter seu link obtido enquanto a
+// allowlist estiver vazia". Em 2026-12-15 ("Preparação final das
+// correções para aprovação"), a allowlist passou a ser populada por
+// decisão explícita da responsável, com os 323 slugs conferidos contra
+// o banco real — ver src/lib/server/distribution-allowlist.ts. A
+// garantia que este arquivo trava não é mais "vazio", e sim "exatamente
+// o catálogo real, nem um slug a mais, nem um a menos" — ainda contra o
+// CATÁLOGO REAL (src/lib/templates.ts, espelho do Supabase) e ainda
+// usando `isDistributionAllowed`/`getDistributionAllowlistSlugs` REAIS,
+// nunca um fake, nunca uma amostra.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -17,19 +20,25 @@ const { isDistributionAllowed, getDistributionAllowlistSlugs } = requireCompiled
 );
 const { getAllTemplates } = requireCompiled("src/lib/templates.ts");
 
-test("achado real: a allowlist está vazia hoje — nenhum slug declarado", () => {
-  assert.deepEqual(getDistributionAllowlistSlugs(), []);
+test("achado real: a allowlist contém exatamente os slugs do catálogo real, nenhum a mais", () => {
+  const templates = getAllTemplates();
+  const slugsReais = new Set(templates.map((t) => t.slug));
+  const allowlistSlugs = getDistributionAllowlistSlugs();
+
+  assert.equal(allowlistSlugs.length, templates.length, "a allowlist precisa ter o mesmo tamanho do catálogo real");
+  const inventados = allowlistSlugs.filter((slug) => !slugsReais.has(slug));
+  assert.deepEqual(inventados, [], `slugs na allowlist que não correspondem a nenhum template real: ${JSON.stringify(inventados)}`);
 });
 
-test("nenhum dos 323 templates reais é autorizado por isDistributionAllowed() enquanto a allowlist estiver vazia — nem os 9 do lote-piloto, nem nenhum outro", () => {
+test("todos os 323 templates reais são autorizados por isDistributionAllowed() — decisão de 2026-12-15, nenhum ficou de fora", () => {
   const templates = getAllTemplates();
   assert.ok(templates.length >= 300, `esperava o catálogo real (323 templates), achou ${templates.length}`);
 
-  const autorizadosIndevidamente = templates.filter((t) => isDistributionAllowed(t.slug)).map((t) => t.slug);
+  const naoAutorizados = templates.filter((t) => !isDistributionAllowed(t.slug)).map((t) => t.slug);
   assert.deepEqual(
-    autorizadosIndevidamente,
+    naoAutorizados,
     [],
-    `templates autorizados sem estar na allowlist (deveria ser zero): ${JSON.stringify(autorizadosIndevidamente)}`,
+    `templates reais que deveriam estar na allowlist mas não estão: ${JSON.stringify(naoAutorizados)}`,
   );
 });
 

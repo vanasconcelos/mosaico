@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Container } from "@/components/ui/Container";
 import { PasswordInput } from "@/components/ui/PasswordInput";
-import { loginAction, type AuthActionState } from "../actions";
+import { loginAction, type LoginActionState } from "../actions";
 
-const initialState: AuthActionState = { error: null };
+const initialState: LoginActionState = { error: null };
 
 const inputClass =
   "mt-1 w-full rounded-[3px] border border-mosaico-border/40 bg-mosaico-bg px-4 py-3 font-sans text-mosaico-ink outline-none focus:border-mosaico-accent-deep";
@@ -87,7 +87,22 @@ export function LoginForm() {
             <input type="hidden" name="next" value={next} />
             <label className="block font-sans text-sm text-mosaico-ink-soft">
               E-mail
-              <input type="email" name="email" required className={inputClass} />
+              {/* `key`: acompanha o acerto de 2026-12-15 — sem isto, o
+                  React mantém o mesmo elemento DOM entre o envio e a
+                  resposta do Server Action, então `defaultValue` (só
+                  aplicado na montagem) nunca repopularia o campo depois
+                  de um erro. Trocar a `key` quando o e-mail ecoado muda
+                  força a remontagem, reaplicando `defaultValue` — nunca
+                  perde o que a pessoa já tinha digitado, porque
+                  `state.email` é exatamente esse valor. */}
+              <input
+                key={state.email ?? ""}
+                type="email"
+                name="email"
+                required
+                defaultValue={state.email ?? ""}
+                className={inputClass}
+              />
             </label>
             <label className="block font-sans text-sm text-mosaico-ink-soft">
               Senha

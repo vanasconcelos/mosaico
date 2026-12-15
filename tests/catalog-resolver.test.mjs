@@ -147,19 +147,25 @@ const { isDistributionAllowed: isDistributionAllowedReal } = requireCompiled(
   "src/lib/server/distribution-allowlist.ts",
 );
 
-test("pré-condição: a allowlist de distribuição REAL está vazia (nenhum dos 323 templates foi aprovado) — se este teste falhar, os dois abaixo perdem o sentido", () => {
-  assert.equal(isDistributionAllowedReal("template01"), false);
+// Atualizado em 2026-12-15: a allowlist REAL deixou de ser vazia (ver
+// src/lib/server/distribution-allowlist.ts) — "template01" agora está
+// nela, de propósito. A pré-condição que importa continua a mesma: um
+// slug inventado nunca passa por coincidência, e nenhum dos testes
+// abaixo depende do CONTEÚDO da allowlist (vazia ou populada) — eles
+// provam exatamente o contrário, que visibilidade pública nunca
+// depende dela.
+test("pré-condição: um slug inventado continua negado pela allowlist de distribuição REAL, qualquer que seja seu conteúdo", () => {
   assert.equal(isDistributionAllowedReal("qualquer-slug-plausivel"), false);
 });
 
-test("getAllTemplates: mesmo com a allowlist de distribuição REAL (vazia), devolve os 323 templates estáticos inteiros — visibilidade pública nunca depende de autorização de distribuição", async () => {
+test("getAllTemplates: visibilidade pública nunca depende da allowlist de distribuição REAL (hoje populada) — devolve os 323 templates estáticos inteiros mesmo assim", async () => {
   const { getAllTemplates } = load({ templatesOutcome: { status: "empty", data: [] } });
   const result = await getAllTemplates();
   assert.equal(result.length, getAllTemplatesStatic().length);
   assert.ok(result.length > 0);
 });
 
-test("getTemplateBySlug: resolve um slug público real mesmo com a allowlist de distribuição REAL (vazia) — a allowlist nunca impede a página do template de existir", async () => {
+test("getTemplateBySlug: resolve um slug público real independente do estado da allowlist de distribuição REAL — ela nunca impede a página do template de existir", async () => {
   const { getTemplateBySlug } = load({
     templateBySlugOutcome: { status: "error", error: "timeout" },
   });
@@ -168,7 +174,7 @@ test("getTemplateBySlug: resolve um slug público real mesmo com a allowlist de 
   assert.equal(result.slug, "template01");
 });
 
-test("kitHasRealContent: kit com template estático real continua 'com conteúdo' mesmo com a allowlist de distribuição REAL (vazia) — nunca mais todo kit cai em 'Em preparação' por causa da allowlist", async () => {
+test("kitHasRealContent: kit com template estático real continua 'com conteúdo' independente do estado da allowlist de distribuição REAL — nunca mais todo kit cai em 'Em preparação' por causa dela", async () => {
   const { kitHasRealContent } = load({ templatesOutcome: { status: "empty", data: [] } });
   assert.equal(await kitHasRealContent("social-media"), true);
   assert.equal(await kitHasRealContent("hof"), false);

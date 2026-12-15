@@ -111,10 +111,28 @@ function loadRouteWith({
   // apply_purchase_event.
   rpcResultsByFn = {},
   rpcRejectsByFn = {},
+  // E-mail de confirmação (produção) — fake do módulo real
+  // (@/lib/server/purchase-confirmation-email), nunca do Resend em si.
+  // `sendEmailResult`/`sendEmailRejects` controlam o retorno de
+  // `sendPurchaseConfirmationEmailIfNeeded`; `sendEmailCalls` é
+  // preenchido com os parâmetros de cada chamada, para os testes
+  // conferirem o que a rota de fato passou (userId, providerEventId,
+  // payerFirstName, amountCents), sem nenhuma chamada de rede real.
+  sendEmailResult = { outcome: "sent" },
+  sendEmailRejects = null,
 }) {
   clearModuleCache();
 
   const rpcCalls = [];
+  const sendEmailCalls = [];
+
+  injectFakeModule("lib/server/purchase-confirmation-email", {
+    async sendPurchaseConfirmationEmailIfNeeded(params) {
+      sendEmailCalls.push(params);
+      if (sendEmailRejects) throw sendEmailRejects;
+      return sendEmailResult;
+    },
+  });
 
   injectFakeModule("lib/server/supabase-admin", {
     createAdminClient() {
@@ -157,6 +175,7 @@ function loadRouteWith({
   return {
     mod,
     rpcCalls,
+    sendEmailCalls,
     restoreSdk: () => {
       mercadopago.Payment.prototype.get = originalGet;
     },
@@ -468,9 +487,9 @@ test(
   },
 );
 
-// Proteção contra e-mail de compra sandbox — a partir daqui. Esta rota
-// não importa nada do módulo de e-mail (ver nota no topo de route.ts);
-// a proteção chama só as duas RPCs da migration 0010 por nome.
+// Proteção contra e-mail de compra sandbox — a partir daqui. Fora de
+// "production", a rota nunca chama sendPurchaseConfirmationEmailIfNeeded
+// (fake acima) — só as duas RPCs da migration 0010, por nome.
 
 test("compra sandbox paga (MERCADOPAGO_ENV=test) -> reivindica e marca como falha PERMANENTE, nesta ordem", async () => {
   setSyntheticEnv("test");
@@ -501,7 +520,7 @@ test("compra sandbox paga (MERCADOPAGO_ENV=test) -> reivindica e marca como falh
   restoreSdk();
 });
 
-test("compra REAL paga (MERCADOPAGO_ENV=production) -> preserva o fluxo original: só apply_purchase_event, nunca aciona claim/mark_failed de bloqueio", async () => {
+test("compra REAL paga (MERCADOPAGO_ENV=production) -> preserva o fluxo original: só apply_purchase_event, nunca aciona claim/mark_failed de bloqueio sandbox", async () => {
   setSyntheticEnv("production");
   const dataId = "payment-real-1";
   const { mod, rpcCalls, restoreSdk } = loadRouteWith({
@@ -510,8 +529,62 @@ test("compra REAL paga (MERCADOPAGO_ENV=production) -> preserva o fluxo original
   const { status, body } = await callRoute(mod, { dataId });
   assert.equal(status, 200);
   assert.equal(body.status, "paid");
-  assert.equal(rpcCalls.length, 1, "compra real: só apply_purchase_event, nunca o bloqueio sandbox");
+  assert.equal(rpcCalls.length, 1, "compra real: só apply_purchase_event, nunca as RPCs do bloqueio sandbox");
   assert.equal(rpcCalls[0].fn, "apply_purchase_event");
+  restoreSdk();
+});
+
+// E-mail de confirmação em produção — a partir daqui. `sendEmailCalls`
+// confirma que a rota chama o módulo real (fake injetado em
+// loadRouteWith), nunca o Resend diretamente; o módulo em si já tem
+// sua própria suíte (tests/purchase-confirmation-email.test.mjs).
+
+test("compra paga em produção -> chama sendPurchaseConfirmationEmailIfNeeded com os dados reais do pagamento, depois de apply_purchase_event", async () => {
+  setSyntheticEnv("production");
+  const dataId = "payment-email-1";
+  const { mod, rpcCalls, sendEmailCalls, restoreSdk } = loadRouteWith({
+    paymentResult: {
+      status: "approved",
+      external_reference: "user-email-1",
+      date_last_updated: "2026-01-10T00:00:00.000Z",
+      transaction_amount: 147.9,
+      payer: { first_name: "Maria" },
+    },
+  });
+  const { status } = await callRoute(mod, { dataId });
+  assert.equal(status, 200);
+  assert.equal(rpcCalls.length, 1, "o e-mail nunca é uma segunda escrita em purchases — só apply_purchase_event");
+  assert.equal(sendEmailCalls.length, 1);
+  assert.equal(sendEmailCalls[0].userId, "user-email-1");
+  assert.equal(sendEmailCalls[0].provider, "mercadopago");
+  assert.equal(sendEmailCalls[0].providerEventId, dataId);
+  assert.equal(sendEmailCalls[0].payerFirstName, "Maria");
+  assert.equal(sendEmailCalls[0].amountCents, 14790);
+  restoreSdk();
+});
+
+test("compra pendente/recusada/estornada em produção -> nunca chama sendPurchaseConfirmationEmailIfNeeded (só 'paid' confirma compra)", async () => {
+  for (const mpStatus of ["pending", "rejected", "refunded"]) {
+    setSyntheticEnv("production");
+    const { mod, sendEmailCalls, restoreSdk } = loadRouteWith({
+      paymentResult: { status: mpStatus, external_reference: "user-nao-pago", date_last_updated: "2026-01-10T00:00:00.000Z" },
+    });
+    await callRoute(mod, { dataId: `payment-${mpStatus}` });
+    assert.equal(sendEmailCalls.length, 0, `status '${mpStatus}' nunca deve acionar o e-mail de confirmação`);
+    restoreSdk();
+  }
+});
+
+test("sendPurchaseConfirmationEmailIfNeeded rejeita inesperadamente -> nunca propaga, resposta 200 normal (acesso já foi confirmado antes)", async () => {
+  setSyntheticEnv("production");
+  const { mod, rpcCalls, restoreSdk } = loadRouteWith({
+    paymentResult: { status: "approved", external_reference: "user-email-falha", date_last_updated: "2026-01-10T00:00:00.000Z" },
+    sendEmailRejects: new Error("falha sintética: Resend indisponível"),
+  });
+  const { status, body } = await callRoute(mod, { dataId: "payment-email-falha-1" });
+  assert.equal(status, 200, "uma falha no e-mail nunca pode reverter o acesso já concedido por apply_purchase_event");
+  assert.equal(body.status, "paid");
+  assert.equal(rpcCalls.length, 1);
   restoreSdk();
 });
 

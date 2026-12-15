@@ -6,15 +6,25 @@ import {
   resolveMercadoPagoEnvironment,
 } from "@/lib/server/mercadopago";
 import { createAdminClient } from "@/lib/server/supabase-admin";
+import { sendPurchaseConfirmationEmailIfNeeded } from "@/lib/server/purchase-confirmation-email";
 
 /**
- * Tipo do client admin — derivado só de `createAdminClient` (módulo já
- * versionado e já importado por esta rota), nunca do módulo de e-mail
- * (`src/lib/server/purchase-confirmation-email.ts`), que hoje só existe
- * localmente, fora do repositório. A proteção sandbox abaixo precisa de
- * um tipo para o client administrativo, mas nunca precisa do módulo de
- * e-mail em si — só chama as duas RPCs da migration 0010 por nome, em
- * tempo de execução, nunca por import.
+ * Tipo do client admin — derivado só de `createAdminClient`. A proteção
+ * sandbox abaixo nunca importa nada do módulo de e-mail para o seu
+ * próprio tipo: só chama as duas RPCs da migration 0010 por nome, em
+ * tempo de execução.
+ *
+ * O módulo de e-mail (`src/lib/server/purchase-confirmation-email.ts`)
+ * PASSA a ser importado nesta rota a partir desta revisão — por isso,
+ * a partir de agora, ele precisa ser commitado JUNTO com qualquer
+ * mudança neste arquivo. A falha de build de 2026-12-10 (commit
+ * 8803f46, revertido em c8cecda) aconteceu exatamente por essa
+ * dependência ter sido esquecida fora do commit — nunca por um defeito
+ * no código em si. Checklist antes de qualquer commit que toque este
+ * arquivo: `git status` deve mostrar `src/lib/server/purchase-confirmation-email.ts`,
+ * `src/lib/server/email/`, `src/lib/server/resend.ts` e `package.json`/
+ * `package-lock.json` (dependência `resend`) todos INCLUÍDOS no mesmo
+ * commit — nunca só este arquivo.
  */
 type WebhookAdminClient = NonNullable<ReturnType<typeof createAdminClient>>;
 
@@ -235,22 +245,51 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "purchase_write_failed" }, { status: 500 });
   }
 
+  // E-mail de confirmação — só depois que apply_purchase_event já
+  // confirmou e persistiu o evento, e só para 'paid' (pending/refused/
+  // refunded/disputed não representam uma compra aprovada para
+  // confirmar). O acesso já foi concedido pela chamada acima, antes de
+  // chegar aqui — por isso o try/catch: mesmo que
+  // `sendPurchaseConfirmationEmailIfNeeded` já tenha seu próprio
+  // try/catch interno e nunca devesse rejeitar, uma exceção inesperada
+  // aqui nunca pode derrubar a resposta deste webhook nem reverter o
+  // que já foi confirmado (mesma defesa em profundidade já usada acima
+  // para apply_purchase_event).
+  //
   // Proteção contra e-mail de compra sandbox (migration 0010, já
   // aplicada no Supabase real): nem `purchases` nem `apply_purchase_event`
   // guardam em que ambiente um pagamento foi processado. Sem isto, uma
-  // compra feita em modo de teste (`MERCADOPAGO_ENV=test`) ficaria
-  // elegível para o e-mail de confirmação no dia em que essa
-  // integração for reativada (fora do escopo desta rota hoje — ver
-  // nota no topo do arquivo). Fora de "production", a compra é
+  // compra feita em modo de teste (`MERCADOPAGO_ENV=test`) seria
+  // tratada exatamente como uma compra real pelo mecanismo de e-mail.
+  // Fora de "production", a compra NUNCA chama
+  // `sendPurchaseConfirmationEmailIfNeeded` — em vez disso, é
   // reivindicada e marcada como falha PERMANENTE pelo mesmo mecanismo
-  // que a migration 0010 usa para um erro que nenhum retry resolveria
-  // — tornando-a inelegível para sempre em `claim_purchase_confirmation_email`
+  // que a migration 0010 usa para um erro que nenhum retry resolveria,
+  // tornando-a inelegível para sempre em `claim_purchase_confirmation_email`
   // e em `list_stale_purchase_confirmation_emails` (ambas exigem
-  // `confirmation_email_attempts < 5`). Chamada só por RPC (nome +
-  // parâmetros), nunca por import de nenhum módulo de e-mail — esta
-  // rota não depende, em tempo de build, de nada relacionado a Resend.
-  if (status === "paid" && mercadoPagoEnvironment !== "production") {
-    await blockSandboxPurchaseConfirmationEmail(admin, dataId);
+  // `confirmation_email_attempts < 5`). Nunca existe um caminho de
+  // `blockSandboxPurchaseConfirmationEmail` de volta para o envio
+  // normal: se a reivindicação ou a marcação falharem, ela só loga e
+  // retorna.
+  if (status === "paid") {
+    if (mercadoPagoEnvironment === "production") {
+      try {
+        await sendPurchaseConfirmationEmailIfNeeded({
+          admin,
+          userId,
+          provider: "mercadopago",
+          providerEventId: dataId,
+          payerFirstName: result.payer?.first_name,
+          amountCents: result.transaction_amount ? Math.round(result.transaction_amount * 100) : null,
+        });
+      } catch (err) {
+        console.error("webhook mercadopago: e-mail de confirmação rejeitou inesperadamente", {
+          errorClass: err instanceof Error ? err.constructor.name : typeof err,
+        });
+      }
+    } else {
+      await blockSandboxPurchaseConfirmationEmail(admin, dataId);
+    }
   }
 
   return NextResponse.json({ received: true, status });

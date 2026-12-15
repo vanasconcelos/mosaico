@@ -355,17 +355,24 @@ test("sem exceção especial: um slug do lote-piloto (9 templates com aprovaçã
 
 // --- Ponta a ponta contra a declaração real e a allowlist real ---
 
-test("ponta a ponta: contra a declaração real em docs/ e a allowlist real (hoje vazia) -> ok trivialmente", async () => {
+test("ponta a ponta: contra a declaração real em docs/ e a allowlist real (populada em 2026-12-15 com os 323 templates) -> ok, todos dentro do escopo declarado", async () => {
   const { compile, requireCompiled } = await import("./helpers/compile.mjs");
   compile(["src/lib/server/distribution-allowlist.ts", "src/lib/templates.ts"]);
   const { getDistributionAllowlistSlugs } = requireCompiled("src/lib/server/distribution-allowlist.ts");
   const { getAllTemplates } = requireCompiled("src/lib/templates.ts");
 
   const allowlistSlugs = getDistributionAllowlistSlugs();
-  assert.equal(allowlistSlugs.length, 0, "achado real: a allowlist continua vazia — nenhum dos 323 templates foi liberado ainda");
+  const realTemplates = getAllTemplates();
+  assert.equal(
+    allowlistSlugs.length,
+    realTemplates.length,
+    "achado real: a allowlist foi populada com exatamente os templates do catálogo real — nenhum a mais, nenhum a menos",
+  );
 
-  const result = validateAllowlistEvidence(allowlistSlugs, { realTemplates: getAllTemplates() });
-  assert.equal(result.ok, true, "lista vazia nunca bloqueia o build, com declaração presente ou ausente");
+  const result = validateAllowlistEvidence(allowlistSlugs, { realTemplates });
+  assert.equal(result.ok, true, "todos os 323 slugs precisam validar contra a declaração real — mesmo script usado em `npm run build`");
+  assert.equal(result.invalid.length, 0);
+  assert.equal(result.valid.length, allowlistSlugs.length);
 });
 
 test("ponta a ponta: a declaração real está bem formada e cobre os 323 templates reais dos 6 kits existentes", async () => {

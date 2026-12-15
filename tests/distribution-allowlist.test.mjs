@@ -15,18 +15,36 @@ import { compile, requireCompiled } from "./helpers/compile.mjs";
 const ENTRY = "src/lib/server/distribution-allowlist.ts";
 compile([ENTRY, "src/lib/templates.ts"]);
 
-const { isDistributionAllowed } = requireCompiled(ENTRY);
+const { isDistributionAllowed, getDistributionAllowlistSlugs } = requireCompiled(ENTRY);
 const { getAllTemplates: getAllTemplatesStatic } = requireCompiled("src/lib/templates.ts");
 
-test("a allowlist de distribuição está vazia — nenhum dos templates reais foi aprovado para distribuição", () => {
+// Revisão de 2026-12-15 ("Preparação final das correções para
+// aprovação"): a allowlist deixou de ser vazia por decisão explícita —
+// os 323 slugs reais dos seis kits comercializados foram conferidos
+// direto no banco (Supabase), sem duplicidade, todos com
+// `canva_editable_url` e arquivo real no bucket, e validados contra
+// docs/declaracao-licenciamento-323-templates.json via
+// scripts/validate-distribution-allowlist.mjs (323 válidos, 0
+// inválidos). Este teste agora trava esse estado — nenhum template
+// real fica fora, e nenhum slug a mais (inventado ou de um dos cinco
+// kits futuros) entra.
+test("a allowlist de distribuição contém exatamente os 323 templates reais — nenhum a mais, nenhum a menos", () => {
   const templates = getAllTemplatesStatic();
   assert.ok(templates.length > 0, "pré-condição: precisa haver templates reais pra este teste fazer sentido");
+
   for (const template of templates) {
     assert.equal(
       isDistributionAllowed(template.slug),
-      false,
-      `esperava '${template.slug}' fora da allowlist — nenhum template deveria estar aprovado hoje`,
+      true,
+      `esperava '${template.slug}' dentro da allowlist — é um template real dos seis kits comercializados`,
     );
+  }
+
+  const allowlistSlugs = getDistributionAllowlistSlugs();
+  const realSlugs = new Set(templates.map((t) => t.slug));
+  assert.equal(allowlistSlugs.length, templates.length, "a allowlist não deve ter nenhum slug a mais nem a menos que o catálogo real");
+  for (const slug of allowlistSlugs) {
+    assert.ok(realSlugs.has(slug), `'${slug}' está na allowlist mas não corresponde a nenhum template real`);
   }
 });
 

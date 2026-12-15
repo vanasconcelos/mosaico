@@ -135,8 +135,11 @@ export function getKitBySlug(slug: string): Kit | undefined {
  * topo do arquivo). Usado onde a home/catálogo precisam diferenciar "tem
  * conteúdo de verdade" de "kit só planejado, ainda sem peças" (pedido da
  * Ana em 2026-10-20: nunca destacar ou apresentar como produto disponível
- * um kit vazio). Reaproveitado por `FeaturedKitsSection`, `KitCatalogCard`
- * e `WhatsInsideSection` — nenhum duplica esta checagem.
+ * um kit vazio). Versão síncrona, só sobre os dados estáticos — a usada
+ * de fato por qualquer página/componente é a versão assíncrona de mesmo
+ * nome em `src/lib/catalog.ts` (prefere o banco real, cai pra esta função
+ * como fallback). Esta aqui permanece coberta por `tests/sitemap.test.mjs`
+ * como referência de comportamento, não por ser chamada em produção.
  */
 export function kitHasRealContent(kitSlug: string): boolean {
   return getAllTemplates().some((template) => template.kitSlug === kitSlug);

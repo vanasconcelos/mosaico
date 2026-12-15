@@ -20,7 +20,19 @@ export const MOSAICO_PRICE_CENTS = 14790;
  * pra não alterar a renderização.
  */
 export function formatMosaicoPrice(): string {
-  return (MOSAICO_PRICE_CENTS / 100)
+  return formatCentsBRL(MOSAICO_PRICE_CENTS);
+}
+
+/**
+ * Mesma formatação de `formatMosaicoPrice()`, mas para um valor
+ * arbitrário em centavos — usada onde o valor a exibir não é
+ * necessariamente `MOSAICO_PRICE_CENTS` (ex.: o valor realmente pago,
+ * vindo do Mercado Pago, no e-mail de confirmação de compra). Nunca
+ * duplica a lógica de formatação — `formatMosaicoPrice()` só chama
+ * esta função com o preço fixo.
+ */
+export function formatCentsBRL(cents: number): string {
+  return (cents / 100)
     .toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
     .replace(/ /g, " ");
 }

@@ -1,4 +1,5 @@
 import type { Template } from "@/types/template";
+import { newKitTemplates } from "@/lib/generated/new-kit-templates";
 
 /**
  * Dados mockados — trocar por consulta ao Supabase (`templates`, ver
@@ -17336,10 +17337,19 @@ const templates: Template[] = [
   },
 ];
 
+/**
+ * `newKitTemplates` (ver src/lib/generated/new-kit-templates.ts) é
+ * sempre concatenado ao final — nunca intercalado nem reordenado em
+ * relação ao array fixo acima, para não mudar a ordem de exibição dos
+ * 323 templates já existentes. Hoje é sempre `[]` (nenhum dos 5 kits
+ * sem conteúdo tem template real ainda), então esta linha não muda
+ * nenhum comportamento observável até que a importação em lote traga
+ * conteúdo de verdade.
+ */
 export function getAllTemplates(): Template[] {
-  return templates;
+  return [...templates, ...newKitTemplates];
 }
 
 export function getTemplateBySlug(slug: string): Template | undefined {
-  return templates.find((template) => template.slug === slug);
+  return getAllTemplates().find((template) => template.slug === slug);
 }

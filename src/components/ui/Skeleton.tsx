@@ -2,9 +2,13 @@ import type { CSSProperties } from "react";
 import { cx } from "@/lib/cx";
 
 /**
- * Bloco de esqueleto genérico — reaproveitado pelos `loading.tsx` de
- * `/kits/[slug]` e `/templates/[slug]` (Fase 4.5) pra montar cada layout
- * específico sem repetir a mesma classe de pulso em cada bloco. Tom
+ * Bloco de esqueleto genérico — reaproveitado pelos componentes de
+ * esqueleto de `/kits/[slug]` e `/templates/[slug]` (Fase 4.5), usados
+ * como fallback de um `<Suspense>` manual dentro de cada `page.tsx`
+ * (nunca um `loading.tsx` de rota — ver nota em `templates/[slug]/page.tsx`
+ * sobre por que isso faria um slug inexistente responder 200 em vez de
+ * 404), pra montar cada layout específico sem repetir a mesma classe de
+ * pulso em cada bloco. Tom
  * neutro já existente na paleta (`mosaico-border` em baixa opacidade,
  * nunca uma cor nova) — pulso sutil via `animate-pulse` (utilitário
  * nativo do Tailwind, nenhuma dependência nova), desligado quando a

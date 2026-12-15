@@ -29,13 +29,16 @@ export async function generateMetadata(): Promise<Metadata> {
  * Catálogo (`/kits`, novo em 2026-10-20) — antes não existia: a única
  * listagem de todos os kits era a antiga `KitsSection` na própria home.
  * Agora home e catálogo têm funções distintas: a home faz curadoria
- * (`FeaturedKitsSection`, 3 kits), o catálogo lista os `getAllKits()`
+ * (3 kits em destaque), o catálogo lista os `getAllKits()`
  * completos, carregados dinamicamente — nenhuma lista fixa paralela.
  *
  * Três lacunas do brief original, resolvidas explicitamente em vez de
  * deixadas em aberto:
- * - Preço/informação comercial: não existe campo no tipo `Kit` — não
- *   renderiza nada (nem um "N/A" visível).
+ * - Preço/informação comercial: não existe campo de preço por kit no tipo
+ *   `Kit` (o valor é da plataforma, não por kit) — esta página mostra o
+ *   valor único logo na introdução, e cada card com conteúdo real (ver
+ *   `KitCatalogCard`) mostra a mesma informação, nunca um "N/A" nem um
+ *   preço inventado por kit.
  * - Filtro por categoria/profissão: resolvido pela busca por texto
  *   (`CatalogSearchBox`, 2026-11-30) — ver seção 8 de
  *   `docs/mosaico-plano-de-lancamento.md` para o porquê de não ter sido
